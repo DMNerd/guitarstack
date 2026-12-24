@@ -54,13 +54,12 @@ const songError = ref("");
 const sheet = computed(() => parseChordPro(content.value));
 const current = computed(() => songs.value?.find((s) => s.songId === id.value));
 
-// The key is kept for each song, size and speed for all of them, on this device
+// Key and speed are kept for each song, the size for all of them, on this device
 const read = (name: string, fallback: number) => Number(localStorage.getItem(name) ?? fallback) || fallback;
 const steps = ref(0);
 const size = ref(read("song-size", 20));
-const speed = ref(read("song-speed", 4));
+const speed = ref(4);
 watch(size, (v) => localStorage.setItem("song-size", String(v)));
-watch(speed, (v) => localStorage.setItem("song-speed", String(v)));
 
 /** The keys to choose from, by the semitones up from the song's own key, which comes first. */
 const keys = computed(() => {
@@ -79,6 +78,13 @@ function setKey(up: number) {
 }
 
 // ---- Scrolling
+
+/** The last speed used is where a song without its own begins. */
+function setSpeed(to: number) {
+    speed.value = to;
+    localStorage.setItem("song-speed", String(to));
+    localStorage.setItem(`song-speed:${id.value}`, String(to));
+}
 
 const scrolling = ref(false);
 let frame = 0, last = 0, position = 0;
@@ -101,7 +107,12 @@ function step(now: number) {
 }
 
 function start() {
+    if (scrolling.value) {
+        return;
+    }
     scrolling.value = true;
+    // From now on this is the song's own speed, whatever the others are set to
+    setSpeed(speed.value);
     last = performance.now();
     position = scrollY;
     frame = requestAnimationFrame(step);
@@ -142,12 +153,14 @@ async function open() {
         return;
     }
     steps.value = within(Number(localStorage.getItem(`song-key:${wanted}`)) || 0);
+    speed.value = read(`song-speed:${wanted}`, read("song-speed", 4));
     try {
         const answer = await api<{ content: string; tabId?: string; youtube?: string }>(`/song/${encodeURIComponent(wanted)}`);
         if (id.value === wanted) {
             content.value = answer.content;
             tabId.value = answer.tabId;
             youtube.value = answer.youtube;
+            showVideo.value = Boolean(answer.youtube) && !localStorage.getItem(`song-video-closed:${wanted}`);
             opened();
             if (answer.tabId) {
                 // Has the player ready before someone switches to the tab
@@ -159,6 +172,33 @@ async function open() {
         if (id.value === wanted) {
             songError.value = message(e);
         }
+    }
+}
+
+/** Picks up what was changed on another device while this page was in the background. */
+async function refresh() {
+    const wanted = id.value;
+    if (document.hidden || !wanted || !content.value || scrolling.value) {
+        return;
+    }
+    const answer = await api<{ content: string; tabId?: string; youtube?: string }>(`/song/${encodeURIComponent(wanted)}`).catch(() => null);
+    if (!answer || id.value !== wanted) {
+        return;
+    }
+    content.value = answer.content;
+    tabId.value = answer.tabId;
+    if (youtube.value !== answer.youtube) {
+        changeVideo(answer.youtube);
+    }
+}
+
+/** A closed video stays closed for this song, on this device. */
+function toggleVideo(show: boolean) {
+    showVideo.value = show;
+    if (show || !youtube.value) {
+        localStorage.removeItem(`song-video-closed:${id.value}`);
+    } else {
+        localStorage.setItem(`song-video-closed:${id.value}`, "1");
     }
 }
 
@@ -187,8 +227,12 @@ watch(id, open);
 onMounted(() => {
     open();
     load();
+    document.addEventListener("visibilitychange", refresh);
 });
-onBeforeUnmount(stop);
+onBeforeUnmount(() => {
+    document.removeEventListener("visibilitychange", refresh);
+    stop();
+});
 </script>
 
 <template>
@@ -205,6 +249,7 @@ onBeforeUnmount(stop);
 
         <div v-else class="split" :class="{ picked: id }">
             <section class="list-side" aria-label="Your songs">
+                <h1 v-if="!id" class="visually-hidden">Songs</h1>
                 <div class="tools">
                     <div>
                         <label for="song-search">Search your songs</label>
@@ -276,12 +321,13 @@ onBeforeUnmount(stop);
                             <output>{{ size }}</output>
                             <button type="button" class="btn btn-secondary" aria-label="Larger text" :disabled="size >= 40" @click="size += 2">+</button>
                         </div>
-                        <button type="button" class="btn btn-secondary video-button" :aria-expanded="showVideo" @click="showVideo = !showVideo">
-                            {{ !youtube ? "Add a video" : showVideo ? "Close video" : "Play video" }}
+                        <button type="button" class="btn btn-secondary video-button" :aria-expanded="showVideo" @click="toggleVideo(!showVideo)">
+                            {{ !youtube ? "Add a video" : showVideo ? "Close video" : "Show video" }}
                         </button>
                     </div>
 
                     <SongVideo v-if="showVideo" :key="id" :song-id="id" :youtube="youtube" :has-tab="Boolean(tabId)" :title="sheet.title || id" :artist="sheet.artist" @change="changeVideo"
+                        @play="start" @pause="stop"
                         @close="showVideo = false" />
 
                     <ChordSheet :content="content" :steps="steps" :german="german" :style="{ fontSize: `${size}px` }" />
@@ -294,9 +340,9 @@ onBeforeUnmount(stop);
 
                     <div v-if="scrolling" class="scroll-bar" role="group" aria-label="Scrolling">
                         <span class="quiet">Speed</span>
-                        <button type="button" class="btn btn-secondary" aria-label="Slower" :disabled="speed <= 1" @click="speed--">−</button>
+                        <button type="button" class="btn btn-secondary" aria-label="Slower" :disabled="speed <= 1" @click="setSpeed(speed - 1)">−</button>
                         <output>{{ speed }}</output>
-                        <button type="button" class="btn btn-secondary" aria-label="Faster" :disabled="speed >= 15" @click="speed++">+</button>
+                        <button type="button" class="btn btn-secondary" aria-label="Faster" :disabled="speed >= 15" @click="setSpeed(speed + 1)">+</button>
                         <button type="button" class="btn btn-primary" @click="stop">Stop</button>
                     </div>
                 </template>
@@ -533,6 +579,16 @@ footer {
 @media (max-width: 767.98px) {
     .all {
         display: inline-flex;
+    }
+
+    // Text size and video share a line, so that the song starts higher up
+    .controls {
+        gap: 12px;
+        margin: 16px 0 20px;
+
+        output {
+            min-width: 36px;
+        }
     }
 
     .scroll {
