@@ -268,7 +268,9 @@ export type Word = Part[];
 export type SheetLine =
     | { kind: "words"; words: Word[]; chords: boolean }
     | { kind: "tab"; text: string }
-    | { kind: "comment"; text: string };
+    | { kind: "comment"; text: string }
+    /** The chorus once more: its name, and its lines to look at. */
+    | { kind: "chorus"; text: string; lines: SheetLine[] };
 export interface Section {
     type: string;
     name: string;
@@ -344,6 +346,7 @@ export function toWords(line: string): Word[] {
 export function parseChordPro(content: string): Sheet {
     const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, tuning: "", source: "", youtube: "", sections: [] };
     let section: Section | null = null, inTab = false;
+    const repeats: { line: SheetLine & { kind: "chorus" }; after: number }[] = [];
     const add = (line: SheetLine) => {
         if (!section) {
             section = { type: "", name: "", lines: [] };
@@ -379,7 +382,9 @@ export function parseChordPro(content: string): Sheet {
             } else if (name.startsWith("end_of_")) {
                 section = null;
             } else if (name === "chorus") {
-                add({ kind: "comment", text: "Chorus" });
+                const line = { kind: "chorus" as const, text: value.replace(/^label="(.*)"$/, "$1"), lines: [] };
+                repeats.push({ line, after: sheet.sections.length });
+                add(line);
             }
         } else if (/^\s*#/.test(line) && !inTab) {
             const source = /^\s*#\s*(?:Source|Quelle):\s*(\S+)/.exec(line);
@@ -395,6 +400,13 @@ export function parseChordPro(content: string): Sheet {
             // Without named sections, a blank line starts a new block
             section = null;
         }
+    }
+    for (const { line, after } of repeats) {
+        // The chorus before it, or the first one when the song only gets to it later
+        const isChorus = (s: Section) => s.type === "chorus" && s.lines.some((l) => l.kind !== "chorus");
+        const chorus = sheet.sections.slice(0, after).findLast(isChorus) ?? sheet.sections.find(isChorus);
+        line.text ||= chorus?.name || "Chorus";
+        line.lines = chorus?.lines.filter((l) => l.kind !== "chorus") ?? [];
     }
     sheet.sections = sheet.sections.filter((s) => s.lines.length || s.name);
     // An H chord means that the sheet uses Czech or German names, where B is B flat

@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import { parseChordPro } from "./chordpro.ts";
-import { changeText, chordsFrom, copyChords, docBlocks, getHead, insertSong, offerChords, placeByWidth, readChord, readDoc, readPiece, samePlace, setHead, takeInTyped, writeDoc } from "./song-doc.ts";
+import {
+    changeText,
+    chordsFrom,
+    copyChords,
+    docBlocks,
+    getHead,
+    insertSong,
+    nextName,
+    offerChords,
+    placeByWidth,
+    readChord,
+    readDoc,
+    readPiece,
+    samePlace,
+    setHead,
+    takeInTyped,
+    writeDoc,
+} from "./song-doc.ts";
 
 const SONG = `{title: Test Song}
 {artist: Traditional}
@@ -108,4 +125,17 @@ Deno.test("title, artist and capo are kept above the song", () => {
     doc = setHead(setHead(setHead(doc, "capo", "2"), "artist", "Me"), "title", "My {Song}");
     assert.equal(writeDoc(doc), "{title: My  Song}\n{artist: Me}\n{capo: 2}\n\nla\n");
     assert.equal(getHead(setHead(doc, "capo", ""), "capo"), "");
+});
+
+Deno.test("a repeated chorus is kept, and named after the chorus", () => {
+    const song = "{title: A}\n\n{start_of_chorus: R}\nla\n{end_of_chorus}\n\n{chorus}\n\n{chorus: 2x}\n", doc = readDoc(song);
+    assert.equal(writeDoc(doc), song);
+    assert.deepEqual(docBlocks(doc).flatMap((b) => b.lines.map((l) => l.text)), ["la", "R", "2x"]);
+});
+
+Deno.test("new sections are called what the song calls them", () => {
+    const next = (text: string, name: string) => nextName(readDoc(text), name);
+    assert.deepEqual(["Verse", "Chorus", "Solo"].map((n) => next("la", n)), ["Verse 1", "Chorus", "Solo"]);
+    const song = "{sov: Sloka 1}\nla\n{eov}\n{soc: Refrén 2}\nla\n{eoc}\n{sov: Sloka 2}\nla\n{eov}";
+    assert.deepEqual(["Verse", "Chorus"].map((n) => next(song, n)), ["Sloka 3", "Refrén 2"]);
 });

@@ -125,9 +125,24 @@ export function readDoc(content: string): SongDoc {
     return doc;
 }
 
+export const isChorus = (doc: SongDoc, block: Block) => Boolean(block.name) && (doc.types[block.name] ?? sectionType(block.name)) === "chorus";
+
+/** What to call another verse or chorus: the way the song calls them already, with the next number. */
+export function nextName(doc: SongDoc, name: string): string {
+    const blocks = docBlocks(doc).filter((b) => b.name);
+    if (name === "Chorus") {
+        return blocks.find((b) => isChorus(doc, b))?.name ?? name;
+    }
+    if (name !== "Verse") {
+        return name;
+    }
+    const numbered = blocks.filter((b) => !isChorus(doc, b)).map((b) => /^(.*\D)(\d+)$/.exec(b.name)).filter((m) => m !== null).at(-1);
+    return numbered ? numbered[1] + (Number(numbered[2]) + 1) : "Verse 1";
+}
+
 /** The song in blocks, the way it is shown: an empty line or a name starts a new one. */
 export function docBlocks(doc: SongDoc): Block[] {
-    const blocks: Block[] = [];
+    const blocks: Block[] = [], repeats: { line: DocLine; after: number }[] = [];
     let block: Block | null = null, start = 0, inTab = false;
     for (const text of doc.text.split("\n")) {
         const from = start, end = start + text.length;
@@ -151,6 +166,10 @@ export function docBlocks(doc: SongDoc): Block[] {
             if (!d) {
                 block.lines.push({ kind: "tab", start: from, text, marks: [] });
             }
+        } else if (d && /^chorus$/i.test(d[1])) {
+            const line: DocLine = { kind: "comment", start: from, text: d[2], marks: [] };
+            block.lines.push(line);
+            repeats.push({ line, after: blocks.length });
         } else if (d) {
             const comment = /^(?:c|ci|cb|comment\w*)$/i.test(d[1]);
             block.lines.push({ kind: comment ? "comment" : "raw", start: from, text: comment ? d[2] : text.trim(), marks: [] });
@@ -159,6 +178,9 @@ export function docBlocks(doc: SongDoc): Block[] {
         } else {
             block.lines.push({ kind: "words", start: from, text, marks });
         }
+    }
+    for (const { line, after } of repeats) {
+        line.text ||= (blocks.slice(0, after).findLast((b) => isChorus(doc, b)) ?? blocks.find((b) => isChorus(doc, b)))?.name ?? "Chorus";
     }
     return blocks;
 }

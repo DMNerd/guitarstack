@@ -85,6 +85,22 @@ test.describe("song editor", () => {
         expect(await source(page)).toContain("Deep Down [Am]in the valley");
     });
 
+    test("the chorus is repeated with one button, and opens in the song", async ({ page }) => {
+        await page.goto("/songs/write");
+        await page.getByLabel("Title").fill("Twice Around");
+        await page.getByLabel("Words", { exact: true }).fill("[Refrén]\nCarry me home\n\nThe morning train");
+        await page.getByRole("button", { name: "Repeat the chorus" }).click();
+        await expect(page.getByLabel("Words", { exact: true })).toHaveValue("[Refrén]\nCarry me home\n\nThe morning train\n\n{chorus}\n\n");
+        await page.getByRole("group", { name: "Insert" }).getByRole("button", { name: "Note" }).click();
+        await page.keyboard.type("Slowly");
+        await expect(page.getByLabel("Words", { exact: true })).toHaveValue(/\{chorus\}\n\n\{comment: Slowly\}\n$/);
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        const again = page.locator("details", { hasText: "Refrén" });
+        await expect(again.getByText("Carry")).toBeHidden();
+        await again.locator("summary").click();
+        await expect(again.getByText("Carry")).toBeVisible();
+    });
+
     test("something that is no chord is not added", async ({ page }) => {
         await page.goto("/songs/write");
         await page.getByLabel("Words", { exact: true }).fill("Down in the valley");

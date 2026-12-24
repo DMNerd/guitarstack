@@ -64,3 +64,13 @@ Deno.test("text survives a round trip", () => {
     const line = "one [Am]two th[G]ree [*x2] four";
     assert.equal(toWords(line).flat().map((p) => (p.chord ? `[${p.chord}]` : p.note ? `[*${p.note}]` : "") + p.text).join(""), line);
 });
+
+Deno.test("a repeated chorus has the name and the lines of the chorus", () => {
+    const s = parseChordPro("{title: A}\n{chorus}\n\n{start_of_chorus: Refrén}\n[H]la\n{end_of_chorus}\n\nla\n\n{chorus}\n{chorus: 3x Refrén}");
+    const repeats = s.sections.flatMap((x) => x.lines).filter((l) => l.kind === "chorus");
+    assert.deepEqual(repeats.map((l) => [l.text, l.lines.length]), [["Refrén", 1], ["Refrén", 1], ["3x Refrén", 1]]);
+    const [line] = repeats[1].lines;
+    assert.ok(line.kind === "words" && line.words[0][0].chord === "B");
+    const none = parseChordPro("{chorus}").sections[0].lines[0];
+    assert.ok(none.kind === "chorus" && none.text === "Chorus" && !none.lines.length);
+});

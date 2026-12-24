@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
-import { changeText, docBlocks, getHead, insertSong, readDoc, readPiece, setHead, type SongDoc, takeInTyped, writeDoc } from "../../../shared/song-doc.ts";
+import { changeText, docBlocks, getHead, insertSong, isChorus, nextName, readDoc, readPiece, setHead, type SongDoc, takeInTyped, writeDoc } from "../../../shared/song-doc.ts";
 import { api, message, songURL } from "../api.ts";
 import { getSetting } from "../app.ts";
 import ChordPlacer from "../components/ChordPlacer.vue";
@@ -100,12 +100,32 @@ function paste(event: ClipboardEvent) {
     }
 }
 
+const lineStart = (text: string, at: number) => text.lastIndexOf("\n", at - 1) + 1;
+
 function addName(name: string) {
-    const el = area.value!, before = el.value.slice(0, el.selectionStart), start = before.lastIndexOf("\n") + 1;
+    const el = area.value!, start = lineStart(el.value, el.selectionStart), above = el.value.slice(0, start);
     el.setSelectionRange(start, start);
-    const count = docBlocks(doc.value).filter((b) => b.name === name || b.name.startsWith(`${name} `)).length;
-    const above = before.slice(0, start);
-    put({ head: [], marks: [], types: {}, text: `${above && !above.endsWith("\n\n") ? "\n" : ""}[${name === "Verse" ? `Verse ${count + 1}` : name}]\n` });
+    put({ head: [], marks: [], types: {}, text: `${above && !above.endsWith("\n\n") ? "\n" : ""}[${nextName(doc.value, name)}]\n` });
+    el.focus();
+}
+
+/** A remark on a line of its own, with the cursor where its text goes. */
+function addNote() {
+    const el = area.value!, start = lineStart(el.value, el.selectionStart), text = "{comment: }";
+    el.setSelectionRange(start, start);
+    put({ head: [], marks: [], types: {}, text: `${text}\n` });
+    el.focus();
+    nextTick(() => el.setSelectionRange(start + text.length - 1, start + text.length - 1));
+}
+
+const hasChorus = computed(() => docBlocks(doc.value).some((b) => isChorus(doc.value, b)));
+
+function repeatChorus() {
+    const el = area.value!, at = el.value.indexOf("\n", el.selectionStart), end = at < 0 ? el.value.length : at;
+    const above = el.value.slice(0, end), below = el.value.slice(end);
+    el.setSelectionRange(end, end);
+    const before = !above || above.endsWith("\n\n") ? "" : above.endsWith("\n") ? "\n" : "\n\n";
+    put({ head: [], marks: [], types: {}, text: `${before}{chorus}${below ? below.startsWith("\n\n") ? "" : "\n" : "\n\n"}` });
     el.focus();
 }
 
@@ -205,13 +225,15 @@ onBeforeUnmount(() => removeEventListener("beforeunload", warn));
             </div>
 
             <div v-if="view === 'words'">
+                <div class="names" role="group" aria-labelledby="names">
+                    <span id="names">Insert</span>
+                    <button v-for="n in ['Verse', 'Chorus', 'Bridge', 'Intro', 'Solo']" :key="n" type="button" class="btn btn-secondary" @click="addName(n)">{{ n }}</button>
+                    <button v-if="hasChorus" type="button" class="btn btn-secondary" @click="repeatChorus">Repeat the chorus</button>
+                    <button type="button" class="btn btn-secondary" @click="addNote">Note</button>
+                </div>
                 <label for="words">Words</label>
                 <textarea id="words" ref="area" :value="doc.text" class="form-control" rows="18" autocomplete="off" aria-describedby="words-help" @input="type" @paste="paste"></textarea>
                 <p id="words-help" class="quiet">Leave an empty line between verses. You can paste a song with its chords, too.</p>
-                <div class="names">
-                    <span id="names">Start a</span>
-                    <button v-for="n in ['Verse', 'Chorus', 'Bridge']" :key="n" type="button" class="btn btn-secondary" aria-describedby="names" @click="addName(n)">{{ n }}</button>
-                </div>
             </div>
             <template v-else-if="view === 'chords'">
                 <p v-if="empty" class="quiet">There are no words yet. <button type="button" class="link" @click="turnTo('words')">Write them first</button></p>
@@ -293,7 +315,7 @@ label {
 }
 
 .names {
-    margin-top: 12px;
+    margin-bottom: 16px;
 }
 
 .link {
