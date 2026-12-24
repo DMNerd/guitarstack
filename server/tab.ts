@@ -132,8 +132,8 @@ export async function getAllTabs(): Promise<TabInfo[]> {
         }
     }
 
-    // Sort by createdAt (newest first)
-    tabs.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    // Newest first. Tabs from the same millisecond go by their number.
+    tabs.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() || b.id.localeCompare(a.id, "en", { numeric: true }));
 
     return tabs;
 }
