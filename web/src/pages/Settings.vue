@@ -122,23 +122,26 @@ export default defineComponent({
 </script>
 
 <template>
-    <div class="container my-container">
-        <h1 class="mb-3">Settings</h1>
+    <main class="container my-container">
+        <h1>Settings</h1>
+        <p class="quiet">Changes are kept on this device right away.</p>
 
-        <h2 class="mt-4 mb-4">Chord sheets</h2>
-        <div class="mb-3">
-            <label for="germanNotes" class="form-label">Note names</label>
+        <h2>Songs and chords</h2>
+        <div class="setting">
+            <label for="germanNotes">Note names</label>
             <select id="germanNotes" class="form-select" v-model="setting.germanNotes">
                 <option :value="false">International (B, Bb, F#)</option>
                 <option :value="true">Czech and German (H, B, Fis)</option>
             </select>
         </div>
+        <label class="switch setting" for="groupByArtist">
+            Group the song list by artist
+            <span class="form-check form-switch"><input id="groupByArtist" v-model="setting.groupByArtist" class="form-check-input" type="checkbox" role="switch"></span>
+        </label>
 
-        <h2 class="mt-5 mb-4">Tab player</h2>
-
-        <!--     scoreStyle: z.enum(["tab", "score-tab", "score"]).default("tab"), -->
-        <div class="mb-3">
-            <label for="scoreStyle" class="form-label">Show music as</label>
+        <h2>How tabs look</h2>
+        <div class="setting">
+            <label for="scoreStyle">Show music as</label>
             <select id="scoreStyle" class="form-select" v-model="setting.scoreStyle">
                 <option value="tab">Tab</option>
                 <option value="score">Score</option>
@@ -146,30 +149,8 @@ export default defineComponent({
                 <option value="horizontal-tab">Tab on one long line</option>
             </select>
         </div>
-
-        <!-- Score Color Dropdown -->
-        <div class="mb-3">
-            <label for="scoreColor" class="form-label">Colors</label>
-            <select id="scoreColor" class="form-select" v-model="setting.scoreColor">
-                <option value="auto">Same as the app</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-            </select>
-        </div>
-
-        <!-- Preferred Instrument -->
-        <div class="mb-3">
-            <label for="preferredInstrument" class="form-label">Instrument to open first</label>
-            <select id="preferredInstrument" class="form-select" v-model="setting.preferredInstrument">
-                <option value="none">The first in the file</option>
-                <option value="bass">Bass</option>
-                <option value="guitar">Guitar</option>
-            </select>
-        </div>
-
-        <!-- Tab/Score Display Scale -->
-        <div class="mb-3">
-            <label for="scale" class="form-label">Size</label>
+        <div class="setting">
+            <label for="scale">Size</label>
             <select id="scale" class="form-select" v-model.number="setting.scale">
                 <option :value="0.8">80%</option>
                 <option :value="1">100%</option>
@@ -182,94 +163,114 @@ export default defineComponent({
                 <option :value="3">300%</option>
             </select>
         </div>
-
-        <!-- Scroll Mode -->
-        <div class="mb-3">
-            <label for="scrollMode" class="form-label">Scrolling</label>
-            <select id="scrollMode" class="form-select" v-model="setting.scrollMode" :disabled='setting.scoreStyle === "horizontal-tab"'
-                :aria-describedby='setting.scoreStyle === "horizontal-tab" ? "scroll-help" : undefined'>
-                <option :value="ScrollMode.Continuous">On</option>
-                <option :value="ScrollMode.Off">Off</option>
-                <option :value="ScrollMode.Smooth">Smooth</option>
-            </select>
-            <p v-if='setting.scoreStyle === "horizontal-tab"' id="scroll-help" class="quiet mt-2 mb-0">A tab on one long line always scrolls smoothly.</p>
-        </div>
-
-        <!-- Show Key Signature -->
-        <div class="mb-3">
-            <label for="showKeySignature" class="form-label">Show the key signature</label>
-            <select id="showKeySignature" class="form-select" v-model="setting.showKeySignature">
-                <option :value="true">Yes</option>
-                <option :value="false">No</option>
+        <div class="setting">
+            <label for="scoreColor">Colors</label>
+            <select id="scoreColor" class="form-select" v-model="setting.scoreColor">
+                <option value="auto">Same as the app</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
             </select>
         </div>
-
-        <!-- Show Sync Offset -->
-        <div class="mb-3">
-            <label for="showSyncOffset" class="form-label">Show the sync offset next to the tab</label>
-            <select id="showSyncOffset" class="form-select" v-model="setting.showSyncOffset">
-                <option :value="true">Yes</option>
-                <option :value="false">No</option>
-            </select>
-        </div>
-
-        <!-- Toolbar Auto-hide -->
-        <div class="mb-3">
-            <label for="toolbarAutoHide" class="form-label">Hide the toolbar while playing</label>
-            <select id="toolbarAutoHide" class="form-select" v-model="setting.toolbarAutoHide">
-                <option :value="false">No</option>
-                <option :value="true">Yes</option>
-            </select>
-        </div>
-
-        <h2 class="mt-5 mb-4">While playing</h2>
-
-        <!-- Note Color refer to SettingSchema   noteColor: z.enum(["rocksmith", "none"]).default("none"), -->
-        <div class="mb-3">
-            <label for="noteColor" class="form-label">Colors of the tab numbers</label>
+        <div class="setting">
+            <label for="noteColor">Colors of the tab numbers</label>
             <select id="noteColor" class="form-select" v-model="setting.noteColor">
                 <option value="none">One color</option>
                 <option value="rocksmith">Rocksmith 2014</option>
                 <option value="louis-bass-v">Louis' 5-string bass</option>
             </select>
         </div>
+        <label class="switch setting" for="showKeySignature">
+            Show the key signature
+            <span class="form-check form-switch"><input id="showKeySignature" v-model="setting.showKeySignature" class="form-check-input" type="checkbox" role="switch"></span>
+        </label>
 
-        <!--     cursor: z.enum(["animated", "instant", "bar", "invisible"]).default("animated"),-->
-        <div class="mb-3">
-            <label for="cursor" class="form-label">Cursor</label>
+        <h2>Playing tabs</h2>
+        <div class="setting">
+            <label for="preferredInstrument">Instrument to open first</label>
+            <select id="preferredInstrument" class="form-select" v-model="setting.preferredInstrument">
+                <option value="none">The first in the file</option>
+                <option value="guitar">Guitar</option>
+                <option value="bass">Bass</option>
+            </select>
+        </div>
+        <div class="setting">
+            <label for="cursor">Cursor<span class="quiet">The line that jumps shows best whether a recording is in sync.</span></label>
             <select id="cursor" class="form-select" v-model="setting.cursor">
-                <option value="invisible">None</option>
                 <option value="animated">Line, moves smoothly</option>
                 <option value="instant">Line, jumps to each note</option>
                 <option value="bar">Whole bar</option>
+                <option value="invisible">None</option>
             </select>
         </div>
-
-        <p class="quiet">To check whether a recording is in sync, use the line that jumps to each note.</p>
-
-        <h2 class="mt-5 mb-4">Song list</h2>
-
-        <!-- Group by artist -->
-        <div class="mb-3">
-            <label for="groupByArtist" class="form-label">Group songs by artist</label>
-            <select id="groupByArtist" class="form-select" v-model="setting.groupByArtist">
-                <option :value="false">No</option>
-                <option :value="true">Yes</option>
+        <div class="setting">
+            <label for="scrollMode">Scrolling<span v-if='setting.scoreStyle === "horizontal-tab"' class="quiet">A tab on one long line always scrolls smoothly.</span></label>
+            <select id="scrollMode" class="form-select" v-model="setting.scrollMode" :disabled='setting.scoreStyle === "horizontal-tab"'>
+                <option :value="ScrollMode.Continuous">On</option>
+                <option :value="ScrollMode.Smooth">Smooth</option>
+                <option :value="ScrollMode.Off">Off</option>
             </select>
         </div>
+        <label class="switch setting" for="showSyncOffset">
+            Show the sync offset next to the tab
+            <span class="form-check form-switch"><input id="showSyncOffset" v-model="setting.showSyncOffset" class="form-check-input" type="checkbox" role="switch"></span>
+        </label>
+        <label class="switch setting" for="toolbarAutoHide">
+            Hide the toolbar while playing
+            <span class="form-check form-switch"><input id="toolbarAutoHide" v-model="setting.toolbarAutoHide" class="form-check-input" type="checkbox" role="switch"></span>
+        </label>
 
-        <h2 class="mt-5 mb-4">Copy on the server</h2>
-
-        <div class="mb-3">
-            <p>These settings belong to this device. Keep a copy on the server to use them on another one.</p>
-
-            <div class="d-flex flex-wrap gap-2">
-                <button class="btn btn-secondary" :disabled="isProcessing" @click.prevent="loadFromServer">Load the copy</button>
-                <button class="btn btn-secondary" :disabled="isProcessing" @click.prevent="saveToServer">Save a copy</button>
-                <button class="btn btn-danger" :disabled="isProcessing" @click.prevent="resetToDefault">Reset to defaults</button>
-            </div>
+        <h2>Use them on another device</h2>
+        <p>Save a copy on the server here, then load it there.</p>
+        <div class="copies">
+            <button type="button" class="btn btn-secondary" :disabled="isProcessing" @click="saveToServer">Save a copy</button>
+            <button type="button" class="btn btn-secondary" :disabled="isProcessing" @click="loadFromServer">Load the copy</button>
+            <button type="button" class="btn btn-secondary" :disabled="isProcessing" @click="resetToDefault">Reset to defaults</button>
         </div>
-    </div>
+    </main>
 </template>
 
-<style scoped lang="scss"></style>
+<style scoped lang="scss">
+h2 {
+    margin: 40px 0 8px;
+}
+
+.setting {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 24px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+
+    label {
+        flex: 1 1 200px;
+    }
+
+    label .quiet {
+        display: block;
+        font-size: 0.95rem;
+    }
+
+    .form-select {
+        flex: 0 1 290px;
+    }
+
+    &.switch {
+        flex-wrap: nowrap;
+        min-height: 65px;
+    }
+}
+
+.copies {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+@media (max-width: 599.98px) {
+    .setting .form-select {
+        flex: 1 1 100%;
+    }
+}
+</style>

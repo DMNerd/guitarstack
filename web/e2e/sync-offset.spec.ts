@@ -26,10 +26,10 @@ test.describe("show sync offset setting", () => {
         // The setting is on by default.
         await page.goto("/settings");
         const control = page.locator("#showSyncOffset");
-        await expect(control).toHaveValue("true");
+        await expect(control).toBeChecked();
 
         // Turning it off persists and removes the input from the tab view.
-        await control.selectOption("false");
+        await control.uncheck();
         await expect
             .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("userSetting") ?? "{}").showSyncOffset))
             .toBe(false);

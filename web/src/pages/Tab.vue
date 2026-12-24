@@ -55,6 +55,7 @@ export default defineComponent({
     data() {
         return {
             isLoggedIn: false,
+            showAllTools: false,
             title: "",
             artist: "",
             youtube: {},
@@ -1827,10 +1828,13 @@ export default defineComponent({
 <template>
     <main class="main" :data-bs-theme="scoreTheme">
         <div class="head">
-            <h1>{{ tab.title }}</h1>
-            <p>
-                {{ tab.artist }}
-            </p>
+            <div class="name">
+                <div>
+                    <h1>{{ tab.title }}</h1>
+                    <p>{{ tab.artist }}</p>
+                </div>
+                <button v-if="isLoggedIn" type="button" class="btn btn-secondary" @click="edit()">Edit</button>
+            </div>
             <PartSwitch :song-id="songId" :tab-id="tabID" now="tab" />
             <a v-if="fretboardLink" class="btn btn-secondary fretboard" :href="fretboardLink" target="_blank" rel="noopener">Show on fretboard</a>
             <p v-if="tab.source" class="made">Made from a text tab. The timing is worked out from the spacing, so check it by ear.</p>
@@ -1844,7 +1848,7 @@ export default defineComponent({
         <div :class='{ "yt-margin": currentAudio.startsWith(`youtube-`) }'></div>
 
         <div class="toolbar" :class='{ "auto-hide": setting.toolbarAutoHide }' @keydown.esc="closeAllList()">
-            <div class="scroll">
+            <div class="scroll" :class="{ all: showAllTools }">
                 <div class="track-selector selector" ref="trackSelector">
                     <button type="button" class="button" aria-haspopup="true" :aria-expanded="showTrackList" @click='showList("track")'>
                         <span v-if="tracks.length > 0">{{ tracks[selectedTrack].name }}</span>
@@ -1873,6 +1877,8 @@ export default defineComponent({
                         Pause
                     </span>
                 </button>
+                <button type="button" class="btn btn-secondary more" :aria-expanded="showAllTools" @click="showAllTools = !showAllTools">More</button>
+                <span class="new-row"></span>
                 <button type="button" class="btn btn-secondary" :aria-pressed="isLooping" @click="loop()" :class="{ active: isLooping }">
                     <font-awesome-icon :icon='["fas", "check"]' v-if="isLooping" />
                     Loop
@@ -1887,13 +1893,7 @@ export default defineComponent({
                 </button>
 
                 <div class="select-percentage">
-                    Speed: <input type="number" aria-label="Speed in percent" class="form-control" min="0" max="1000" step="1" v-model="speed" /> (%)
-                </div>
-
-                <div class="btn-edit" v-if="isLoggedIn">
-                    <button class="btn btn-secondary" @click="edit()">
-                        Edit
-                    </button>
+                    Speed <input type="number" aria-label="Speed in percent" class="form-control" min="0" max="1000" step="1" v-model="speed" /> %
                 </div>
             </div>
 
@@ -1909,7 +1909,7 @@ export default defineComponent({
                     <button type="button" class="list-button mute" :aria-pressed="Boolean(muteTrackList[track.id])" :aria-label="`Mute ${track.name}`" @click="toggleMute(track.id)"
                         :class="{ active: muteTrackList[track.id] }">Mute</button>
                     <div class="list-button select-percentage">
-                        Volume: <input type="number" :aria-label="`Volume of ${track.name} in percent`" min="0" max="1000" step="1" value="100" @change="toggleVolume(track.id, $event.target.value)" /> (%)
+                        Volume <input type="number" :aria-label="`Volume of ${track.name} in percent`" min="0" max="1000" step="1" value="100" @change="toggleVolume(track.id, $event.target.value)" /> %
                     </div>
                 </div>
             </div>
@@ -1948,7 +1948,7 @@ export default defineComponent({
                 </button>
 
                 <div class="ms-4 me-4 mt-3 mb-3" v-if="isLoggedIn">
-                    <router-link :to="`/tab/${tab.id}/edit/audio`">Add Youtube or Audio File...</router-link>
+                    <router-link :to="`/tab/${tab.id}/edit/audio`">Add a video or recording</router-link>
                 </div>
             </div>
 
@@ -1984,6 +1984,18 @@ $youtube-height: 200px;
 
 .head {
     margin-bottom: 24px;
+
+    .name {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px 16px;
+
+        > div {
+            flex: 1 1 200px;
+        }
+    }
 
     h1 {
         margin: 0;
@@ -2036,11 +2048,6 @@ $youtube-height: 200px;
         align-items: center;
         flex-grow: 4;
         column-gap: 10px;
-
-        .btn-edit {
-            flex-grow: 1;
-            text-align: right;
-        }
 
         .button,
         .btn {
@@ -2107,7 +2114,7 @@ $padding: 20px;
     background-color: var(--panel);
     border: 1px solid var(--edge);
     border-radius: 6px;
-    bottom: $toolbar-height;
+    bottom: 100%;
     left: 15px;
     min-width: 400px;
     overflow: auto;
@@ -2202,9 +2209,13 @@ $padding: 20px;
     gap: 4px;
 
     input {
-        min-width: 90px;
-        border: 0;
+        width: 84px;
     }
+}
+
+.more,
+.new-row {
+    display: none;
 }
 
 .mobile {
@@ -2230,10 +2241,41 @@ $padding: 20px;
 
     .toolbar {
         // Above the sections at the bottom of the screen
-        bottom: calc(80px + env(safe-area-inset-bottom));
+        bottom: calc(89px + env(safe-area-inset-bottom));
 
         .scroll {
-            overflow-x: auto;
+            flex-wrap: wrap;
+            gap: 8px;
+
+            .btn,
+            .button {
+                padding: 0 12px;
+            }
+
+            .more {
+                display: inline-flex;
+            }
+
+            .new-row {
+                display: block;
+                flex-basis: 100%;
+            }
+
+            // A long name gives way, so that Play stays on the screen
+            .track-selector {
+                flex: 1 1 0;
+                min-width: 0;
+
+                .button {
+                    max-width: 100%;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
+            }
+
+            &:not(.all) .more ~ * {
+                display: none;
+            }
         }
 
         .player-container {

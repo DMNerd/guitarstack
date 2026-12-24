@@ -1,9 +1,9 @@
 import { expect, test } from "./fixtures.ts";
 import { AUDIO_FILENAME, login, STEM_EXAMPLE_FILENAME, TAB_ID, waitForDemoTab } from "./helpers.ts";
 
-const SEPARATE_BUTTON = "Separate Bass/Drums/Guitar";
-const MUTE_BASS_BUTTON = "Mute Bass";
-const MUTE_GUITAR_BUTTON = "Mute Guitar";
+const SEPARATE_BUTTON = "Bass, drums and guitar apart";
+const MUTE_BASS_BUTTON = "Without bass";
+const MUTE_GUITAR_BUTTON = "Without guitar";
 
 test.describe("separate audio into stems", () => {
     test("separate button is hidden for already-separated stem files", async ({ page, request }) => {
