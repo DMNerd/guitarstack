@@ -264,7 +264,12 @@ export async function fixMissingTab(config: ConfigJSON): Promise<ConfigJSON> {
 export async function replaceTab(tab: TabInfo, tabFileData: Uint8Array, ext: string, originalFilename: string) {
     // Rename old file to filename.ext.timestamp
     const oldFilePath = getTabFilePath(tab);
-    const renamedOldFilePath = oldFilePath + "." + Date.now().toString();
+    let time = Date.now();
+    // Never overwrite an older copy from the same millisecond
+    while (await fs.exists(`${oldFilePath}.${time}`)) {
+        time++;
+    }
+    const renamedOldFilePath = `${oldFilePath}.${time}`;
     await Deno.rename(oldFilePath, renamedOldFilePath);
 
     // Write new file

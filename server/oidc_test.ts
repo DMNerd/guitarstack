@@ -45,6 +45,10 @@ if (!await Deno.stat("dist/index.html").catch(() => null)) {
 }
 const { main, closeServer } = await import("./main.ts");
 await main();
+// main() returns before the port is open
+for (let i = 0; i < 100 && !await fetch(`${base}/api/login-options`).then((r) => r.body?.cancel().then(() => true), () => false); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+}
 
 /** Follows redirects like a browser and keeps the app's cookies. */
 async function signIn(): Promise<{ cookies: Map<string, string>; end: URL }> {
