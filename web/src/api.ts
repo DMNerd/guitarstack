@@ -1,8 +1,12 @@
+import { ref } from "vue";
 import { baseURL } from "./app.ts";
 import { router } from "./router.ts";
 
+/** True while Guitarstack can't be reached: no internet, or the server is down. */
+export const offline = ref(false);
+
 /** Calls the server and returns its answer. Without a login it opens the login page. */
-export async function api<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
+export async function api<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST", patience?: number): Promise<T> {
     let res: Response;
     try {
         res = await fetch(baseURL + "/api" + path, {
@@ -10,11 +14,18 @@ export async function api<T>(path: string, body?: unknown, method = body === und
             credentials: "include",
             headers: body === undefined ? {} : { "Content-Type": "application/json" },
             body: body === undefined ? undefined : JSON.stringify(body),
+            signal: patience ? AbortSignal.timeout(patience) : undefined,
         });
     } catch {
-        throw new Error("Guitarstack can't be reached. Check your connection and try again.");
+        offline.value = true;
+        throw new Error(unreachable);
     }
     const data = await res.json().catch(() => null);
+    // Guitarstack always answers with JSON. A proxy whose server is down does not, nor does the login page of a public Wi-Fi.
+    offline.value = !data && (res.ok || res.status >= 500);
+    if (offline.value) {
+        throw new Error(unreachable);
+    }
     if (res.ok && data?.ok) {
         return data;
     }
@@ -25,6 +36,8 @@ export async function api<T>(path: string, body?: unknown, method = body === und
     }
     throw new Error(data?.msg ?? `The server answered with error ${res.status}.`);
 }
+
+const unreachable = "Guitarstack can't be reached. Check your connection and try again.";
 
 /** The addresses of the programs next to Guitarstack. */
 export const neighbours = () => api<{ freetar: string | null; tuningVisualizer: string | null }>("/find/options");

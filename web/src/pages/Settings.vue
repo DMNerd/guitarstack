@@ -1,8 +1,8 @@
 <script lang="ts">
 import { defineComponent } from "vue";
-import { SettingSchema } from "../zod.ts";
+import { ScrollMode, SettingSchema } from "../zod.ts";
 import { baseURL, checkFetch, generalError, getSetting, successMessage } from "../app.js";
-import { ScrollMode } from "@coderline/alphatab";
+import { canKeep, keptSongs } from "../offline.ts";
 
 export default defineComponent({
     computed: {
@@ -27,10 +27,13 @@ export default defineComponent({
                 germanNotes: false,
             },
             isProcessing: false,
+            canKeep,
+            keptSongs: 0,
         };
     },
     mounted() {
         this.setting = getSetting();
+        keptSongs().then((n) => this.keptSongs = n);
     },
     methods: {
         /**
@@ -138,6 +141,14 @@ export default defineComponent({
             Group the song list by artist
             <span class="form-check form-switch"><input id="groupByArtist" v-model="setting.groupByArtist" class="form-check-input" type="checkbox" role="switch"></span>
         </label>
+
+        <h2>Without internet</h2>
+        <p v-if="!canKeep">Songs can only be kept on this device when Guitarstack has an https address.</p>
+        <p v-else-if="keptSongs">
+            {{ keptSongs === 1 ? "1 song is" : `${keptSongs} songs are` }} saved on this device and will open without internet. Playable tabs, videos and editing still need it. Logging out removes the songs
+            from this device.
+        </p>
+        <p v-else>Your songs are saved on this device when you open the song list.</p>
 
         <h2>How tabs look</h2>
         <div class="setting">

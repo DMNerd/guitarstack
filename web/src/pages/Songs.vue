@@ -3,11 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
 import { fretboardURL, readTuning, songChords } from "../../../shared/fretboard.ts";
-import { api, type Entry, message, neighbours, songURL } from "../api.ts";
+import { api, type Entry, message, neighbours, offline, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
 import PartSwitch from "../components/PartSwitch.vue";
 import SongVideo from "../components/SongVideo.vue";
+import { getLibrary, getSong } from "../offline.ts";
 
 const route = useRoute(), router = useRouter();
 const { germanNotes: german, groupByArtist } = getSetting();
@@ -156,7 +157,8 @@ function opened() {
 
 async function load() {
     try {
-        songs.value = (await api<{ songs: Entry[] }>("/library")).songs;
+        songs.value = await getLibrary();
+        listError.value = "";
     } catch (e) {
         listError.value = message(e);
     }
@@ -174,16 +176,16 @@ async function open() {
     steps.value = within(Number(localStorage.getItem(`song-key:${wanted}`)) || 0);
     speed.value = read(`song-speed:${wanted}`, read("song-speed", 4));
     try {
-        const answer = await api<{ content: string; tabId?: string; youtube?: string }>(`/song/${encodeURIComponent(wanted)}`);
+        const answer = await getSong(wanted);
         if (id.value === wanted) {
             content.value = answer.content;
             tabId.value = answer.tabId;
             youtube.value = answer.youtube;
             showVideo.value = Boolean(answer.youtube) && !localStorage.getItem(`song-video-closed:${wanted}`);
             opened();
-            if (answer.tabId) {
+            if (answer.tabId && !offline.value) {
                 // Has the player ready before someone switches to the tab
-                import("./Tab.vue");
+                import("./Tab.vue").catch(() => {});
             }
             scrollTo({ top: 0 });
         }
@@ -200,8 +202,9 @@ async function refresh() {
     if (document.hidden || !wanted || !content.value || scrolling.value) {
         return;
     }
-    const answer = await api<{ content: string; tabId?: string; youtube?: string }>(`/song/${encodeURIComponent(wanted)}`).catch(() => null);
-    if (!answer || id.value !== wanted) {
+    const answer = await getSong(wanted).catch(() => null);
+    // The saved copy has nothing newer
+    if (!answer || offline.value || id.value !== wanted) {
         return;
     }
     content.value = answer.content;
@@ -243,10 +246,18 @@ async function remove() {
 
 watch(() => sheet.value.title, (title) => document.title = `${title || "Songs"} - Guitarstack`);
 watch(id, open);
+watch(offline, (now) => {
+    if (!now) {
+        load();
+        songError.value ? open() : refresh();
+        askNeighbours();
+    }
+});
+const askNeighbours = () => neighbours().then((n) => tuningVisualizer.value = n.tuningVisualizer, () => {});
 onMounted(() => {
     open();
     load();
-    neighbours().then((n) => tuningVisualizer.value = n.tuningVisualizer, () => {});
+    askNeighbours();
     document.addEventListener("visibilitychange", refresh);
 });
 onBeforeUnmount(() => {
@@ -276,7 +287,8 @@ onBeforeUnmount(() => {
                         <label for="song-search">Search your songs</label>
                         <input id="song-search" v-model="query" type="search" class="form-control" autocomplete="off">
                     </div>
-                    <div class="add">
+                    <p v-if="offline && songs" class="quiet">These are the songs saved on this device. Adding and changing songs needs internet.</p>
+                    <div v-else class="add">
                         <router-link class="btn btn-secondary" to="/songs/write">Write a song</router-link>
                         <router-link class="btn btn-secondary" to="/songs/new">Paste a song</router-link>
                         <router-link class="btn btn-secondary" to="/new-tab">Upload tabs</router-link>
@@ -297,12 +309,15 @@ onBeforeUnmount(() => {
                         <h2 v-if="g.artist">{{ g.artist }}</h2>
                         <ul class="rows">
                             <li v-for="s in g.songs" :key="`${s.songId} ${s.tabId}`">
-                                <router-link class="row-link" :to="s.songId ? songURL(s.songId) : `/tab/${s.tabId}`" :aria-current="s.songId && s.songId === id ? 'true' : undefined">
+                                <span v-if="offline && !s.songId" class="row-link away">
+                                    <span class="what"><span class="title">{{ s.title }}</span><span v-if="!g.artist">{{ s.artist }}</span><span>Tab, needs internet</span></span>
+                                </span>
+                                <router-link v-else class="row-link" :to="s.songId ? songURL(s.songId) : `/tab/${s.tabId}`" :aria-current="s.songId && s.songId === id ? 'true' : undefined">
                                     <span class="what"><span class="title">{{ s.title }}</span><span v-if="!g.artist" class="quiet">{{ s.artist }}</span></span>
-                                    <span v-if="s.tabId" class="quiet">Tab</span>
+                                    <span v-if="s.tabId && !offline" class="quiet">Tab</span>
                                     <span v-if="s.key" class="key">{{ german ? toGerman(s.key) : s.key }}</span>
                                 </router-link>
-                                <button type="button" class="star" :class="{ on: s.fav }" :aria-pressed="s.fav" :aria-label="`Favourite: ${s.title}`" @click="toggleFav(s)">
+                                <button type="button" class="star" :class="{ on: s.fav }" :aria-pressed="s.fav" :aria-label="`Favourite: ${s.title}`" :disabled="offline" @click="toggleFav(s)">
                                     <font-awesome-icon :icon="s.fav ? 'star' : ['far', 'star']" />
                                 </button>
                             </li>
@@ -322,7 +337,7 @@ onBeforeUnmount(() => {
                             <p>
                                 {{ sheet.artist }}<template v-if="sheet.capo">{{ sheet.artist ? ", " : "" }}capo {{ sheet.capo }}</template>
                             </p>
-                            <PartSwitch :song-id="id" :tab-id="tabId" now="chords" />
+                            <PartSwitch v-if="!offline" :song-id="id" :tab-id="tabId" now="chords" />
                         </div>
                         <button v-if="!scrolling" type="button" class="btn btn-primary scroll" @click="start">Start scrolling</button>
                     </div>
@@ -344,12 +359,12 @@ onBeforeUnmount(() => {
                             <output>{{ size }}</output>
                             <button type="button" class="btn btn-secondary" aria-label="Larger text" :disabled="size >= 40" @click="size += 2">+</button>
                         </div>
-                        <button type="button" class="btn btn-secondary video-button" :aria-expanded="showVideo" @click="toggleVideo(!showVideo)">
+                        <button v-if="!offline" type="button" class="btn btn-secondary video-button" :aria-expanded="showVideo" @click="toggleVideo(!showVideo)">
                             {{ !youtube ? "Add a video" : showVideo ? "Close video" : "Show video" }}
                         </button>
                     </div>
 
-                    <SongVideo v-if="showVideo" :key="id" :song-id="id" :youtube="youtube" :has-tab="Boolean(tabId)" :title="sheet.title || id" :artist="sheet.artist" @change="changeVideo"
+                    <SongVideo v-if="showVideo && !offline" :key="id" :song-id="id" :youtube="youtube" :has-tab="Boolean(tabId)" :title="sheet.title || id" :artist="sheet.artist" @change="changeVideo"
                         @play="start" @pause="stop"
                         @close="showVideo = false" />
 
@@ -365,8 +380,11 @@ onBeforeUnmount(() => {
                     <ChordSheet :content="content" :steps="steps" :german="german" :style="{ fontSize: `${size}px` }" />
 
                     <footer>
-                        <router-link :to="`${songURL(id)}/edit`">Edit</router-link>
-                        <button type="button" @click="remove">Delete</button>
+                        <span v-if="offline" class="quiet">Editing needs internet.</span>
+                        <template v-else>
+                            <router-link :to="`${songURL(id)}/edit`">Edit</router-link>
+                            <button type="button" @click="remove">Delete</button>
+                        </template>
                         <a v-if="/^https?:/.test(sheet.source)" :href="sheet.source" target="_blank" rel="noopener">Where it came from</a>
                     </footer>
 
@@ -448,6 +466,22 @@ onBeforeUnmount(() => {
 
     &.on {
         color: var(--chord);
+    }
+
+    &:disabled {
+        background: none;
+    }
+}
+
+.away {
+    color: var(--muted);
+
+    .what > span {
+        display: block;
+    }
+
+    &:hover {
+        background: none;
     }
 }
 

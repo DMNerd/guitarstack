@@ -10,6 +10,8 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
   in the app; the others open in a new tab. Songs from any site can be pasted as text.
 - **Both in one song**: paste a song and Guitarstack finds its chords and its tab by itself. Chords and tabs you save separately pair up by title and artist, and one switch moves between them.
 - **YouTube**: add a video to a song. Start it and the chords scroll along, and the tab follows it once you set where the first bar starts.
+- **Without internet**: chord sheets open on your phone or computer with no connection. The songs are saved when you open the list and removed when you log out. Guitarstack needs an https address for
+  this. On an iPhone or iPad, add it to the Home Screen, then open it from there once and log in.
 
 ## Start
 
