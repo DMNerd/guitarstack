@@ -40,6 +40,10 @@ const chordPro = computed(() => pastedToChordPro(song.value));
 const parts = computed(() => songParts(chordPro.value));
 
 async function save() {
+    if (!read.value.text || !song.value.title) {
+        error.value = read.value.text ? "Give the song a title." : "Paste the chords or the tab first.";
+        return;
+    }
     saving.value = true;
     error.value = "";
     try {
@@ -65,7 +69,7 @@ async function save() {
                 </div>
                 <div>
                     <label for="title">Title</label>
-                    <input id="title" v-model="title" class="form-control" autocomplete="off" required>
+                    <input id="title" v-model="title" class="form-control" autocomplete="off" aria-required="true">
                 </div>
                 <div>
                     <label for="artist">Artist</label>
@@ -78,7 +82,7 @@ async function save() {
                     <template v-if="parts.tab"> A text tab doesn't say how long notes last, so the timing is worked out from the spacing.</template>
                 </p>
                 <p v-if="error" role="alert">{{ error }}</p>
-                <button class="btn btn-primary" type="submit" :disabled="!read.text || !title.trim() || saving">{{ saving ? "Saving" : "Save" }}</button>
+                <button class="btn btn-primary" type="submit" :disabled="saving">{{ saving ? "Saving" : "Save" }}</button>
             </div>
 
             <section aria-label="Preview" class="preview">

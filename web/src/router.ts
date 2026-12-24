@@ -47,6 +47,7 @@ const routes: RouteRecordRaw[] = [
                         name: "tabNew",
                         path: "/new-tab",
                         component: TabNew,
+                        meta: { title: "Upload tabs" },
                     },
                     {
                         name: "tab",
@@ -57,6 +58,7 @@ const routes: RouteRecordRaw[] = [
                     {
                         name: "settings",
                         path: "/settings",
+                        meta: { title: "Settings" },
                         component: Settings,
                     },
                 ],

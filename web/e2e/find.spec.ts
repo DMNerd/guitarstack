@@ -93,6 +93,19 @@ test.describe("find", () => {
         await expect(page.getByRole("button", { name: "Add a video" })).toBeVisible();
     });
 
+    test("saving too early says what is missing", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await page.goto("/songs/new");
+        const save = page.getByRole("button", { name: "Save", exact: true });
+        await save.click();
+        await expect(page.getByRole("alert")).toHaveText("Paste the chords or the tab first.");
+        await page.getByLabel("Chords or tab, as text").fill(chords);
+        await page.getByLabel("Title").fill("");
+        await save.click();
+        await expect(page.getByRole("alert")).toHaveText("Give the song a title.");
+    });
+
     test("a song handed over survives the login", async ({ page, request }) => {
         await waitForDemoTab(request);
         await page.goto(`/songs/new#text=${encodeURIComponent("Title: Before Login\nArtist: Traditional\n\nG        C\nla la la la la")}`);
@@ -119,5 +132,81 @@ test.describe("find", () => {
         await expect(first).toHaveText(/^G\s*$/);
         await page.getByRole("button", { name: "Key down" }).click();
         await expect(first).toHaveText(/^(F#|Gb)\s*$/);
+    });
+
+    test("a video added on another device shows up in an open song", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await page.route(/youtube(-nocookie)?\.com/, (route) => route.fulfill({ contentType: "text/html", body: "" }));
+        await paste(page, "Added Elsewhere", chords);
+        await expect(page.getByRole("button", { name: "Add a video" })).toBeVisible();
+        const answer = await page.request.post("/api/song/Traditional%20-%20Added%20Elsewhere/youtube", { data: { url: "https://youtu.be/M7lc1UVf-VE" } });
+        expect(answer.ok()).toBe(true);
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await expect(page.getByTitle("YouTube video")).toBeVisible();
+    });
+
+    test("the song scrolls with its video, at its own speed", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await page.route(/youtube(-nocookie)?\.com/, (route) => route.fulfill({ contentType: "text/html", body: "" }));
+        // Stands in for YouTube's script: the test says when the video starts and stops
+        await page.route("https://www.youtube.com/iframe_api", (route) =>
+            route.fulfill({
+                contentType: "text/javascript",
+                body: `window.YT = {
+                    PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 },
+                    Player: function (_frame, { events }) { window.video = (data) => events.onStateChange({ data }); },
+                };
+                window.onYouTubeIframeAPIReady();`,
+            }));
+        const video = async (state: number) => {
+            await page.waitForFunction(() => "video" in window);
+            await page.evaluate((s) => (window as unknown as { video: (s: number) => void }).video(s), state);
+        };
+        const long = Array(60).fill(chords).join("\n\n");
+        const bar = page.getByRole("group", { name: "Scrolling" }), speed = bar.locator("output");
+
+        await paste(page, "Scrolls Along", long);
+        await page.getByRole("button", { name: "Add a video" }).click();
+        await page.getByLabel("YouTube link").fill("https://youtu.be/M7lc1UVf-VE");
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(page.getByTitle("YouTube video")).not.toHaveAttribute("src", /autoplay/);
+        await expect(bar).toBeHidden();
+
+        await video(1);
+        await expect(bar).toBeVisible();
+        await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(5);
+        await bar.getByRole("button", { name: "Faster" }).click();
+        await bar.getByRole("button", { name: "Faster" }).click();
+        await expect(speed).toHaveText("6");
+
+        // Stopped by hand, it stays stopped while the video loads more
+        await bar.getByRole("button", { name: "Stop" }).click();
+        await video(3);
+        await video(1);
+        await expect(bar).toBeHidden();
+        await video(2);
+        await video(1);
+        await expect(bar).toBeVisible();
+        await video(2);
+        await expect(bar).toBeHidden();
+        const first = page.url();
+
+        // Shown when the song opens again, unless it was closed
+        await page.reload();
+        await expect(page.getByTitle("YouTube video")).toBeVisible();
+        await page.getByRole("button", { name: "Close video" }).click();
+        await page.reload();
+        await expect(page.getByRole("button", { name: "Show video" })).toBeVisible();
+        await expect(page.getByTitle("YouTube video")).toBeHidden();
+
+        await paste(page, "Own Speed", long);
+        await page.getByRole("button", { name: "Start scrolling" }).click();
+        await bar.getByRole("button", { name: "Slower" }).click();
+        await expect(speed).toHaveText("5");
+        await page.goto(first);
+        await page.getByRole("button", { name: "Start scrolling" }).click();
+        await expect(speed).toHaveText("6");
     });
 });
