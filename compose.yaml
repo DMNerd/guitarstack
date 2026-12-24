@@ -10,6 +10,7 @@ services:
             TZ: ${TZ:-UTC}
             PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
             FREETAR_URL: ${FREETAR_URL:-http://localhost:8083}
+            TUNING_VISUALIZER_URL: ${TUNING_VISUALIZER_URL:-}
             OIDC_ISSUER: ${OIDC_ISSUER:-}
             OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
             OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc
