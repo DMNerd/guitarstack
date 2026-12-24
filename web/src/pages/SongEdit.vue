@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { type ComponentPublicInstance, computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import { isChord, toGerman } from "../../../shared/chordpro.ts";
 import {
-    addPart,
     changeText,
     chordsFrom,
     copyChords,
@@ -11,30 +10,27 @@ import {
     getHead,
     guessKey,
     type HeadName,
+    insertLine,
     insertSong,
     isChorus,
     keyChords,
+    lineAt,
+    lineKinds,
     type Mark,
-    movePart,
     nextName,
     readChord,
     readDoc,
     readPiece,
-    removePart,
-    renamePart,
-    type Segment,
     setChordRow,
     setHead,
     type SongDoc,
-    type SongPart,
-    songParts,
     takeInTyped,
-    tidy,
+    takePiece,
+    withChords,
     writeDoc,
 } from "../../../shared/song-doc.ts";
 import { api, message, songURL } from "../api.ts";
 import { getSetting } from "../app.ts";
-import SongParts from "../components/SongParts.vue";
 import WordsField from "../components/WordsField.vue";
 import { copiedText, widthIn } from "../copied.ts";
 
@@ -57,7 +53,7 @@ onMounted(async () => {
         return;
     }
     try {
-        doc.value = tidy(readDoc((await api<{ content: string }>(url)).content)).doc;
+        doc.value = readDoc((await api<{ content: string }>(url)).content);
         saved = writeDoc(doc.value);
         loaded.value = true;
     } catch (e) {
@@ -106,172 +102,138 @@ function keys(event: KeyboardEvent) {
 onMounted(() => addEventListener("keydown", keys));
 onBeforeUnmount(() => removeEventListener("keydown", keys));
 
-// ---- Parts
-
-const show = (chord: string) => chord.startsWith("*") ? chord.slice(1) : german && isChord(chord) ? toGerman(chord) : chord;
-const parts = computed(() => songParts(doc.value));
-const blocks = computed(() => docBlocks(doc.value));
-const active = ref(0);
-const orderOpen = ref(false);
-const chorus = computed(() => blocks.value.find((b) => isChorus(doc.value, b)));
-const firstWords = (text: string) => {
-    const words = text.trim().split(/\s+/);
-    return words.slice(0, 4).join(" ") + (words.length > 4 ? "…" : "");
-};
-const chorusWords = computed(() => firstWords(chorus.value?.lines.find((l) => l.kind === "words" && l.text.trim())?.text ?? ""));
-const again = (s: Segment) => s.text === chorus.value?.name ? `${s.text} again` : s.text;
-
-function nameOf(p: SongPart): string {
-    const s = p.segments[0];
-    return p.name ||
-        (!s
-            ? "Empty"
-            : s.kind === "repeat"
-            ? again(s)
-            : s.kind === "comment"
-            ? s.text || "Note"
-            : s.kind === "chords"
-            ? "Chords"
-            : s.kind === "tab"
-            ? "Tab"
-            : s.text.trim()
-            ? firstWords(s.text)
-            : "Words");
-}
-
-/** The part that has the chords this one could have, too. */
-function chordsFor(p: SongPart) {
-    const i = blocks.value.findIndex((b) => b.lines.some((l) => l.start >= p.from && l.start <= p.to)), from = i < 0 ? null : chordsFrom(blocks.value, i);
-    return from && { from, to: blocks.value[i], name: from.name || `“${firstWords(from.lines.find((l) => l.kind === "words" && l.text.trim())!.text)}”` };
-}
-
-const root = ref<HTMLElement>();
-const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K";
-const touch = matchMedia("(pointer: coarse)").matches;
-type Field = InstanceType<typeof WordsField>;
-const fields = new Map<string, Field>();
-const keep = (key: string) => (el: Element | ComponentPublicInstance | null) => void (el ? fields.set(key, el as Field) : fields.delete(key));
-
-/** Every place to type words in, from top to bottom. */
-const wordFields = () => parts.value.flatMap((p, i) => p.segments.flatMap((s, n) => s.kind === "words" && fields.has(`${i} ${n}`) ? [{ part: i, s, el: fields.get(`${i} ${n}`)! }] : []));
-
-async function caretTo(pos: number) {
-    await nextTick();
-    const found = wordFields().findLast(({ s }) => s.from <= pos && pos <= s.to);
-    if (found) {
-        active.value = found.part;
-        found.el.focus(pos - found.s.from);
-    }
-}
-
-const section = (i: number) => root.value?.querySelector<HTMLElement>(`[data-part="${i}"]`);
-
-async function goTo(i: number) {
-    active.value = i;
-    orderOpen.value = false;
-    at.value = null;
-    await nextTick();
-    section(i)?.scrollIntoView({ block: "center" });
-    section(i)?.querySelector<HTMLElement>("textarea, input:not(.name)")?.focus({ preventScroll: true });
-}
-
-async function add(what: string) {
-    const { doc: next, index } = addPart(doc.value, active.value, what === "repeat" ? { text: "{chorus}" } : what === "note" ? { text: "{comment: }" } : { name: nextName(doc.value, what) });
-    change(next);
-    await goTo(index);
-}
-
-function move(i: number, by: number) {
-    change(movePart(doc.value, i, by));
-    active.value = i + by;
-    at.value = null;
-}
-
-function remove(i: number) {
-    change(removePart(doc.value, i));
-    active.value = Math.min(active.value, parts.value.length - 1);
-    at.value = null;
-}
-
-function rename(i: number, event: Event) {
-    change(renamePart(doc.value, i, (event.target as HTMLInputElement).value));
-}
-
 // ---- Words
 
-function replace(from: number, to: number, value: string, caret = value.length, typed = true) {
-    const text = doc.value.text.slice(0, from) + value + doc.value.text.slice(to);
-    const next = tidy(changeText(doc.value, text, from + caret), from + caret);
-    change(next.doc, typed);
-    at.value = null;
-    return next.caret;
+const show = (chord: string) => chord.startsWith("*") ? chord.slice(1) : german && isChord(chord) ? toGerman(chord) : chord;
+const root = ref<HTMLElement>(), song = ref<InstanceType<typeof WordsField>>();
+const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K";
+const touch = matchMedia("(pointer: coarse)").matches;
+const kinds = computed(() => lineKinds(doc.value));
+const blocks = computed(() => docBlocks(doc.value));
+
+/** Where the writing goes on. */
+const caret = ref(0);
+const follow = () => {
+    const area = song.value?.area;
+    if (area && document.activeElement === area) {
+        caret.value = area.selectionEnd;
+    }
+};
+onMounted(() => document.addEventListener("selectionchange", follow));
+onBeforeUnmount(() => document.removeEventListener("selectionchange", follow));
+
+async function caretTo(pos: number) {
+    caret.value = pos;
+    await nextTick();
+    song.value?.focus(pos);
+    song.value?.reveal(pos);
 }
 
-/** A name was just written by hand, so the next Enter only ends its line. */
-let named = false;
+function type(event: Event) {
+    const el = event.target as HTMLTextAreaElement;
+    change(changeText(doc.value, el.value, el.selectionEnd), true);
+    at.value = null;
+}
 
-function type(event: Event, s: Segment) {
-    const el = event.target as HTMLTextAreaElement, count = parts.value.length, wrote = s.from + el.selectionEnd;
-    const caret = replace(s.from, s.to, el.value, el.selectionEnd);
-    named = caret !== wrote;
-    // An empty line starts a new part, and the writing goes on there
-    if (named || count !== parts.value.length) {
-        void caretTo(caret);
+const COPIED = "application/x-guitarstack";
+
+/** What is copied or cut takes its chords along. */
+function copy(event: ClipboardEvent) {
+    const el = event.target as HTMLTextAreaElement, { selectionStart: from, selectionEnd: to } = el;
+    if (from === to || !event.clipboardData) {
+        return;
+    }
+    const { piece, rest } = takePiece(doc.value, from, to);
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", withChords(piece));
+    event.clipboardData.setData(COPIED, JSON.stringify(piece));
+    if (event.type === "cut") {
+        change(rest);
+        at.value = null;
+        void caretTo(from);
     }
 }
 
-function paste(event: ClipboardEvent, s: Segment) {
+function paste(event: ClipboardEvent) {
+    const own = event.clipboardData?.getData(COPIED);
+    if (own) {
+        const el = event.target as HTMLTextAreaElement, from = el.selectionStart, piece = JSON.parse(own) as SongDoc;
+        event.preventDefault();
+        change(insertSong(doc.value, from, el.selectionEnd, piece));
+        void caretTo(from + piece.text.length);
+        return;
+    }
     const text = event.clipboardData && copiedText(event.clipboardData), piece = text && readPiece(text), el = event.target as HTMLTextAreaElement;
     // Plain words are pasted as always
     if (piece && piece.marks.length) {
         event.preventDefault();
         // The empty lines around it count when it goes in the middle of a song
-        const before = /^\s*\n/.exec(text)?.[0].replace(/[^\n]/g, "") ?? "", after = /\n\s*$/.exec(text)?.[0].replace(/[^\n]/g, "") ?? "", from = s.from + el.selectionStart;
+        const before = /^\s*\n/.exec(text)?.[0].replace(/[^\n]/g, "") ?? "", after = /\n\s*$/.exec(text)?.[0].replace(/[^\n]/g, "") ?? "", from = el.selectionStart;
         const whole = { ...piece, text: before + piece.text + after, marks: piece.marks.map((m) => ({ ...m, pos: m.pos + before.length })) };
-        const next = tidy(insertSong(doc.value, from, s.from + el.selectionEnd, whole), from + whole.text.length);
-        change(next.doc);
-        void caretTo(next.caret);
+        change(insertSong(doc.value, from, el.selectionEnd, whole));
+        void caretTo(from + whole.text.length);
     }
 }
 
-function wordKey(event: KeyboardEvent, s: Segment, i: number) {
-    const el = event.target as HTMLTextAreaElement, { key } = event, start = el.selectionStart, plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
-    if (event.isComposing) {
-        return;
+/** Enter in a name or a note goes on behind it, and doesn't cut it in two. */
+function lineBreak(event: InputEvent) {
+    const { selectionStart: start, selectionEnd: end } = event.target as HTMLTextAreaElement, { text } = doc.value, line = lineAt(text, start);
+    const kind = kinds.value[text.slice(0, start).split("\n").length - 1];
+    if (event.inputType === "insertLineBreak" && start === end && (kind === "name" || kind === "code") && start > line.from && start < line.to) {
+        event.preventDefault();
+        change(changeText(doc.value, text.slice(0, line.to) + "\n" + text.slice(line.to), line.to + 1), true);
+        void caretTo(line.to + 1);
     }
-    if (key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+}
+
+function wordKey(event: KeyboardEvent) {
+    const start = (event.target as HTMLTextAreaElement).selectionStart, { text } = doc.value;
+    if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
         event.preventDefault();
-        pick(s.from + start - (/\S*$/.exec(s.text.slice(0, start))![0].length));
-    } else if (key === "Enter" && named && !el.value) {
-        event.preventDefault();
-    } else if (plain && start === el.selectionEnd) {
-        const all = wordFields(), here = all.findIndex((f) => f.s === s);
-        const back = key === "ArrowUp" || key === "ArrowLeft", on = key === "ArrowDown" || key === "ArrowRight";
-        const next = back && !start ? all[here - 1] : on && start === el.value.length ? all[here + 1] : undefined;
-        if (next) {
-            event.preventDefault();
-            next.el.focus(back ? next.s.to - next.s.from : 0);
-        } else if (key === "Backspace" && !start && i && s.from === parts.value[i].from && !parts.value[i].name) {
-            // Joins the part above
-            event.preventDefault();
-            const above = parts.value[i - 1], gone = above.from === above.to ? 2 : 1;
-            void caretTo(replace(s.from - gone, s.from, "", 0, false));
+        if (kinds.value[text.slice(0, start).split("\n").length - 1] === "words") {
+            const line = lineAt(text, start);
+            line.text.trim() ? void pick(start - /\S*$/.exec(line.text.slice(0, start - line.from))![0].length) : void pickInRow(start, marksIn(line).length);
         }
     }
-    named = false;
 }
 
-function setComment(s: Segment, event: Event) {
-    const el = event.target as HTMLInputElement;
-    replace(s.from, s.to, `{comment: ${el.value.replace(/[{}]/g, "")}}`);
+// ---- Names, notes and copied chords
+
+const insertOpen = ref(false);
+const inserts = computed(() => {
+    const chorus = blocks.value.find((b) => isChorus(doc.value, b))?.name;
+    return [...["Verse", "Chorus", "Bridge", "Intro", "Solo"].map((n) => ({ what: n, label: n })), ...chorus ? [{ what: "again", label: `${chorus} again` }] : [], { what: "Note", label: "Note" }];
+});
+/** There is room for them above the song. Else they come up from below. */
+const wide = ref(false);
+const room = matchMedia("(min-width: 1100px)"), measureRoom = () => wide.value = room.matches;
+measureRoom();
+onMounted(() => room.addEventListener("change", measureRoom));
+onBeforeUnmount(() => room.removeEventListener("change", measureRoom));
+
+function insert(what: string) {
+    const line = what === "again" ? "{chorus}" : what === "Note" ? "{comment: }" : `[${nextName(doc.value, what)}]`;
+    const next = insertLine(doc.value, Math.min(caret.value, doc.value.text.length), line);
+    change(next.doc);
+    at.value = null;
+    insertOpen.value = false;
+    void caretTo(next.caret);
 }
 
-function removeLine(s: Segment, i: number) {
-    const p = parts.value[i];
-    if (p.segments.length < 2) {
-        remove(i);
-    } else {
-        s.to < p.to ? replace(s.from, s.to + 1, "", 0, false) : replace(s.from - 1, s.to, "", 0, false);
+const firstWords = (text: string) => {
+    const words = text.trim().split(/\s+/);
+    return words.slice(0, 4).join(" ") + (words.length > 4 ? "…" : "");
+};
+/** The verse with the caret, and the one whose chords it could have, too. */
+const copying = computed(() => {
+    const i = blocks.value.findIndex((b) => b.lines.some((l) => l.start <= caret.value && caret.value <= l.start + l.text.length)), from = i < 0 ? null : chordsFrom(blocks.value, i);
+    return from && { from, to: blocks.value[i], name: from.name || `“${firstWords(from.lines.find((l) => l.kind === "words" && l.text.trim())!.text)}”` };
+});
+
+function copyHere() {
+    if (copying.value) {
+        change(copyChords(doc.value, copying.value.from, copying.value.to));
+        insertOpen.value = false;
     }
 }
 
@@ -279,15 +241,15 @@ function removeLine(s: Segment, i: number) {
 function takeIn() {
     if (asText.value) {
         if (source.value !== writeDoc(doc.value)) {
-            change(tidy(readDoc(source.value)).doc);
+            change(readDoc(source.value));
         }
         return;
     }
-    const el = wordFields()[0]?.el.area;
+    const el = song.value?.area;
     if (el) {
         const { fontSize, fontFamily } = getComputedStyle(el), next = takeInTyped(doc.value, widthIn(`${fontSize} ${fontFamily}`));
         if (next !== doc.value) {
-            change(tidy(next).doc);
+            change(next);
         }
     }
 }
@@ -305,32 +267,38 @@ function turn() {
 const at = ref<number | null>(null);
 const typed = ref("");
 const wrong = ref("");
-const input = ref<HTMLInputElement[]>([]);
+const input = ref<HTMLInputElement>();
 const panel = ref<HTMLElement>();
-const marksIn = (s: Segment) => doc.value.marks.filter((m) => m.pos >= s.from && m.pos <= s.to);
-const relative = (s: Segment) => marksIn(s).map((m) => ({ ...m, pos: m.pos - s.from }));
+interface Line {
+    from: number;
+    to: number;
+    text: string;
+}
+const marksIn = (s: Line) => doc.value.marks.filter((m) => m.pos >= s.from && m.pos <= s.to);
 const here = computed(() => doc.value.marks.find((m) => m.pos === at.value));
-const picked = computed(() => at.value === null ? undefined : parts.value.flatMap((p) => p.segments).find((s) => at.value! >= s.from && at.value! <= s.to));
-const word = computed(() => picked.value?.kind === "words" ? /^\S*/.exec(doc.value.text.slice(at.value!))![0] : "");
+const picked = computed(() => at.value === null ? undefined : lineAt(doc.value.text, at.value));
+/** The line has only chords, one on each of its spaces. */
+const inRow = computed(() => Boolean(picked.value && !picked.value.text.trim()));
+const word = computed(() => picked.value && !inRow.value ? /^\S*/.exec(doc.value.text.slice(at.value!))![0] : "");
 
 async function pick(pos: number, open = true) {
     at.value = pos;
     typed.value = here.value ? show(here.value.chord) : "";
     wrong.value = "";
-    orderOpen.value = false;
-    active.value = Math.max(0, parts.value.findIndex((p) => pos >= p.from && pos <= p.to));
+    insertOpen.value = false;
+    caret.value = pos;
     await nextTick();
     if (!open) {
         return;
     }
-    const el = input.value.at(-1);
+    const el = input.value;
     // On a phone, the keyboard would cover the chords to choose from
     if (el && !touch) {
         el.focus({ preventScroll: true });
         el.select();
     }
     if (el && panel.value) {
-        const { top, bottom } = el.getBoundingClientRect(), p = panel.value.getBoundingClientRect(), box = el.closest("section")!.getBoundingClientRect();
+        const { top, bottom } = el.getBoundingClientRect(), p = panel.value.getBoundingClientRect(), box = el.closest(".sheet")!.getBoundingClientRect();
         const floor = p.left < box.right && p.right > box.left ? p.top : innerHeight, hidden = bottom + 48 - floor;
         if (hidden > 0 || top < 120) {
             scrollBy({ top: hidden > 0 ? hidden : top - 120, behavior: "instant" });
@@ -339,7 +307,7 @@ async function pick(pos: number, open = true) {
 }
 
 const setMarks = (marks: Mark[]) => change({ ...doc.value, marks: [...marks].sort((a, b) => a.pos - b.pos) });
-const rowChords = (s: Segment) => marksIn(s).map((m) => m.chord);
+const rowChords = (s: Line) => marksIn(s).map((m) => m.chord);
 
 /** Sets the chord at the picked place, or takes it away. */
 function put(chord: string) {
@@ -347,10 +315,10 @@ function put(chord: string) {
     if (!s || pos === null || chord === (here.value?.chord ?? "")) {
         return;
     }
-    if (s.kind === "chords") {
+    if (inRow.value) {
         const chords = rowChords(s), n = pos - s.from;
         chord ? chords[Math.min(n, chords.length)] = chord : chords.splice(n, 1);
-        change(chords.length ? setChordRow(doc.value, s.from, chords) : tidy(setChordRow(doc.value, s.from, [])).doc);
+        change(setChordRow(doc.value, s.from, chords));
         at.value = chord ? s.from + Math.min(n, chords.length - 1) : null;
     } else {
         setMarks([...doc.value.marks.filter((m) => m.pos !== pos), ...chord ? [{ pos, chord }] : []]);
@@ -392,12 +360,8 @@ function inputKey(event: KeyboardEvent) {
         } else if (!commit()) {
             return;
         }
-        const s = picked.value;
         at.value = null;
-        if (s?.kind === "chords") {
-            const el = (event.target as HTMLElement).closest(".alone-row");
-            void nextTick(() => el?.querySelectorAll<HTMLElement>(".alone")[pos - s.from]?.focus({ preventScroll: true }));
-        } else if (!touch) {
+        if (!touch) {
             void caretTo(pos);
         }
     } else if (event.key === "Tab") {
@@ -406,7 +370,21 @@ function inputKey(event: KeyboardEvent) {
             event.preventDefault();
             return;
         }
-        const places = s?.kind === "words" ? wordFields().flatMap((f) => [...f.s.text.matchAll(/\S+/g)].map((m) => f.s.from + m.index)) : [];
+        if (s && !s.text.trim()) {
+            // On to the next chord of the line, or a new one
+            const count = marksIn(s).length, n = pos - s.from + (event.shiftKey ? -1 : 1);
+            if (n >= 0 && n <= count) {
+                event.preventDefault();
+                void pickInRow(s.from, n);
+            }
+            return;
+        }
+        let from = 0;
+        const places = doc.value.text.split("\n").flatMap((line, i) => {
+            const start = from;
+            from += line.length + 1;
+            return kinds.value[i] === "words" ? [...line.matchAll(/\S+/g)].map((m) => start + m.index) : [];
+        });
         const next = event.shiftKey ? places.findLast((p) => p < pos) : places.find((p) => p > pos);
         if (next !== undefined) {
             event.preventDefault();
@@ -432,7 +410,7 @@ function nudge(by: 1 | -1) {
     if (!s || !here.value) {
         return;
     }
-    if (s.kind === "chords") {
+    if (inRow.value) {
         const chords = rowChords(s), n = at.value! - s.from, to = n + by;
         if (to >= 0 && to < chords.length) {
             [chords[n], chords[to]] = [chords[to], chords[n]];
@@ -465,19 +443,15 @@ function chordKey(event: KeyboardEvent, pos: number) {
     }
 }
 
-/** A chord in a line of its own. Its place is its number. */
-function pickInRow(s: Segment, n: number) {
-    const chords = rowChords(s);
-    if (chords.length > s.to - s.from + 1 || relative(s).some((m, i) => m.pos !== i)) {
-        change(setChordRow(doc.value, s.from, chords));
+/** A chord in a line of its own, or the next one there. Its place is its number. */
+function pickInRow(pos: number, n: number) {
+    const s = lineAt(doc.value.text, pos), chords = rowChords(s), size = Math.max(n, chords.length - 1);
+    if (s.text.length !== size || marksIn(s).some((m, i) => m.pos !== s.from + i)) {
+        const next = setChordRow(doc.value, s.from, chords), end = s.from + Math.max(0, chords.length - 1);
+        // One space more for the new chord
+        change(n < chords.length || !n ? next : { ...next, text: next.text.slice(0, end) + " " + next.text.slice(end), marks: next.marks.map((m) => m.pos > end ? { ...m, pos: m.pos + 1 } : m) });
     }
-    void pick(s.from + n);
-}
-
-function addToRow(s: Segment) {
-    const next = setChordRow(doc.value, s.from, rowChords(s)), to = s.from + rowChords(s).length;
-    change({ ...next, text: next.text.slice(0, to - 1) + " " + next.text.slice(to - 1), marks: next.marks.map((m) => m.pos >= to ? { ...m, pos: m.pos + 1 } : m) });
-    void pick(to);
+    return pick(s.from + n);
 }
 
 let drag: { x: number; y: number; id: number; pos: number; moved: boolean } | null = null;
@@ -496,10 +470,7 @@ function dragOver(event: PointerEvent) {
         at.value = drag.pos;
         root.value!.setPointerCapture(event.pointerId);
     }
-    const near = wordFields().flatMap((f) => {
-        const spot = f.el.spotAt(event.clientX, event.clientY);
-        return spot ? [{ pos: f.s.from + spot.pos, far: spot.far }] : [];
-    }).sort((a, b) => a.far - b.far)[0];
+    const near = song.value?.spotAt(event.clientX, event.clientY);
     if (near && near.far < 60) {
         moveTo(near.pos);
     }
@@ -588,6 +559,9 @@ onBeforeUnmount(() => removeEventListener("beforeunload", warn));
             <div class="tools">
                 <button v-if="!asText" type="button" class="btn btn-secondary" :disabled="!past.length" @click="undo">Undo</button>
                 <button v-if="!asText" type="button" class="btn btn-secondary" :disabled="!future.length" @click="redo">Redo</button>
+                <div v-if="wide && !asText" class="names" role="group" aria-label="Insert where you write" @mousedown.prevent>
+                    <button v-for="i in inserts" :key="i.what" type="button" class="btn btn-secondary" @click="insert(i.what)">{{ i.label }}</button>
+                </div>
                 <router-link class="btn btn-secondary cancel" :to="id ? songURL(id) : '/songs'">Cancel</router-link>
                 <button class="btn btn-primary" type="button" :disabled="saving" @click="save">{{ saving ? "Saving" : "Save" }}</button>
                 <p v-if="error" role="alert">{{ error }}</p>
@@ -600,85 +574,63 @@ onBeforeUnmount(() => removeEventListener("beforeunload", warn));
                 <button type="button" class="link" @click="turn">Back to the song</button>
             </div>
             <div v-else class="desk">
-                <SongParts class="order" :class="{ open: orderOpen }" :parts="parts.map(nameOf)" :active="active" :chorus="chorus?.name ?? ''" @go="goTo" @move="move" @remove="remove" @add="add"
-                    @close="orderOpen = false" />
-
                 <div class="song">
-                    <section v-for="(p, i) in parts" :key="i" :data-part="i" @focusin="active = i">
-                        <div class="heading">
-                            <input v-if="p.name || p.segments.some((s) => s.kind === 'words' && s.text.trim())" class="name" :value="p.name"
-                                :aria-label="p.name ? 'Name of this part' : 'Give this part a name'"
-                                placeholder="Name" autocomplete="off" @change="rename(i, $event)" @keydown.enter="($event.target as HTMLElement).blur()">
-                            <template v-for="from in [chordsFor(p)]" :key="0">
-                                <button v-if="from" type="button" class="link" @click="change(copyChords(doc, from.from, from.to))">Use the chords of {{ from.name }}</button>
-                            </template>
-                        </div>
-                        <template v-for="(s, n) in p.segments" :key="n">
-                            <WordsField v-if="s.kind === 'words'" :ref="keep(`${i} ${n}`)" :text="s.text" :marks="relative(s)" :at="picked === s ? at! - s.from : null" :dragging="dragging"
-                                :show="show"
-                                :label="p.name ? `Words, ${p.name}` : 'Words'" :placeholder="empty && parts.length === 1 ? 'Write or paste the words' : p.name ? 'Words' : undefined"
-                                @type="type($event, s)"
-                                @paste="paste($event, s)" @key="wordKey($event, s, i)" @enter="at = null" @leave="takeIn" @pick="pick(s.from + $event)"
-                                @grab="(event, pos) => grab(event, s.from + pos)" @chord-key="(event, pos) => chordKey(event, s.from + pos)">
-                                <input ref="input" v-model="typed" class="chord-input" :aria-label="word ? `Chord over ${word}` : 'Chord at the end of the line'" autocomplete="off"
-                                    autocapitalize="characters"
-                                    spellcheck="false" enterkeyhint="done" :aria-invalid="Boolean(wrong)" @input="wrong = ''" @keydown="inputKey" @blur="leaveInput">
-                            </WordsField>
-                            <div v-else-if="s.kind === 'chords'" class="alone-row">
-                                <template v-for="(m, c) in marksIn(s)" :key="c">
-                                    <input v-if="picked === s && at === s.from + c" ref="input" v-model="typed" class="chord-input" aria-label="Chord" autocomplete="off" autocapitalize="characters"
-                                        spellcheck="false"
-                                        enterkeyhint="done" @input="wrong = ''" @keydown="inputKey" @blur="leaveInput">
-                                    <button v-else type="button" class="alone" :aria-label="`Chord ${show(m.chord)}`" @click="pickInRow(s, c)">{{ show(m.chord) }}</button>
-                                </template>
-                                <input v-if="picked === s && !here" ref="input" v-model="typed" class="chord-input" aria-label="Chord" autocomplete="off" autocapitalize="characters" spellcheck="false"
-                                    enterkeyhint="done"
-                                    @input="wrong = ''" @keydown="inputKey" @blur="leaveInput">
-                                <button v-else type="button" class="alone more" aria-label="Add a chord to this line" @click="addToRow(s)">+</button>
-                            </div>
-                            <input v-else-if="s.kind === 'comment'" class="comment" :value="s.text" aria-label="Note" placeholder="A note, like “slowly”" autocomplete="off"
-                                @input="setComment(s, $event)"
-                                @keydown.backspace="s.text || ($event.preventDefault(), removeLine(s, i))">
-                            <p v-else-if="s.kind === 'repeat'" class="again"><strong>{{ again(s) }}</strong> <span v-if="chorus">{{ chorusWords }}</span></p>
-                            <textarea v-else class="raw" :value="s.text" :rows="s.text.split('\n').length" :aria-label="s.kind === 'tab' ? 'Tab' : 'ChordPro line'" wrap="off" spellcheck="false"
-                                autocomplete="off"
-                                @input="replace(s.from, s.to, ($event.target as HTMLTextAreaElement).value, ($event.target as HTMLTextAreaElement).selectionEnd)"></textarea>
-                        </template>
-                    </section>
+                    <div class="sheet">
+                        <WordsField ref="song" :text="doc.text" :kinds="kinds" :marks="doc.marks" :at="at" :dragging="dragging" :show="show" label="Words" placeholder="Write or paste the song"
+                            @type="type" @paste="paste" @copy="copy" @before="lineBreak" @key="wordKey" @enter="at = null" @leave="takeIn" @pick="pick" @pick-in-row="pickInRow" @grab="grab"
+                            @chord-key="chordKey">
+                            <input ref="input" v-model="typed" class="chord-input" :aria-label="word ? `Chord over ${word}` : inRow ? 'Chord in this line' : 'Chord at the end of the line'"
+                                autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" :aria-invalid="Boolean(wrong)" @input="wrong = ''" @keydown="inputKey"
+                                @blur="leaveInput">
+                        </WordsField>
+                    </div>
                     <button type="button" class="link" @click="turn">Edit as ChordPro</button>
                 </div>
 
-                <aside ref="panel" class="chords" :class="{ open: at !== null }" aria-label="Chords">
-                    <label for="key">Key</label>
-                    <select id="key" class="form-select" :value="key" @change="change(setHead(doc, 'key', ($event.target as HTMLSelectElement).value))">
-                        <option value="">{{ guess ? `Guessed: ${show(guess)}` : "Not known yet" }}</option>
-                        <option v-for="k in allKeys.other" :key="k" :value="k">{{ show(k) }}</option>
-                        <optgroup label="Major">
-                            <option v-for="k in allKeys.major" :key="k" :value="k">{{ show(k) }}</option>
-                        </optgroup>
-                        <optgroup label="Minor">
-                            <option v-for="k in allKeys.minor" :key="k" :value="k">{{ show(k) }}</option>
-                        </optgroup>
-                    </select>
-                    <p class="over"
-                        role="status">{{ at === null ? `Click above a word to give it a chord, or press ${shortcut} while you write.` : word ? `Chord over “${word}”` : picked?.kind === "chords" ? "Chord in this line" : "Chord at the end of the line" }}</p>
-                    <button type="button" class="btn btn-secondary done" @click="commit() && (at = null)">Done</button>
-                    <p v-if="wrong" class="wrong" role="alert">{{ wrong }}</p>
-                    <div class="choose" role="group" aria-label="Chords to choose from" @mousedown.prevent>
-                        <button v-for="c in fitting" :key="c" type="button" class="btn btn-secondary" :disabled="at === null" :aria-pressed="here?.chord === c" @click="put(c)">{{ show(c) }}</button>
+                <div class="side">
+                    <aside ref="panel" class="chords" :class="{ open: at !== null }" aria-label="Chords">
+                        <label for="key">Key</label>
+                        <select id="key" class="form-select" :value="key" @change="change(setHead(doc, 'key', ($event.target as HTMLSelectElement).value))">
+                            <option value="">{{ guess ? `Guessed: ${show(guess)}` : "Not known yet" }}</option>
+                            <option v-for="k in allKeys.other" :key="k" :value="k">{{ show(k) }}</option>
+                            <optgroup label="Major">
+                                <option v-for="k in allKeys.major" :key="k" :value="k">{{ show(k) }}</option>
+                            </optgroup>
+                            <optgroup label="Minor">
+                                <option v-for="k in allKeys.minor" :key="k" :value="k">{{ show(k) }}</option>
+                            </optgroup>
+                        </select>
+                        <p class="over"
+                            role="status">{{ at === null ? `Click above a word to give it a chord, or press ${shortcut} while you write.` : word ? `Chord over “${word}”` : inRow ? "Chord in this line" : "Chord at the end of the line" }}</p>
+                        <button type="button" class="btn btn-secondary done" @click="commit() && (at = null)">Done</button>
+                        <p v-if="wrong" class="wrong" role="alert">{{ wrong }}</p>
+                        <button v-if="wide && copying && at === null" type="button" class="link" @mousedown.prevent @click="copyHere">Use the chords of {{ copying.name }} here</button>
+                        <div class="choose" role="group" aria-label="Chords to choose from" @mousedown.prevent>
+                            <button v-for="c in fitting" :key="c" type="button" class="btn btn-secondary" :disabled="at === null" :aria-pressed="here?.chord === c"
+                                @click="put(c)">{{ show(c) }}</button>
+                        </div>
+                        <div v-if="others.length" class="choose" role="group" aria-label="Other chords in this song" @mousedown.prevent>
+                            <button v-for="c in others" :key="c" type="button" class="btn btn-secondary" :disabled="at === null" :aria-pressed="here?.chord === c"
+                                @click="put(c)">{{ show(c) }}</button>
+                        </div>
+                        <div class="shift" @mousedown.prevent>
+                            <button type="button" class="btn btn-secondary" aria-label="Move the chord to the left" :disabled="!here" @click="nudge(-1)">←</button>
+                            <button type="button" class="btn btn-secondary" aria-label="Move the chord to the right" :disabled="!here" @click="nudge(1)">→</button>
+                            <button type="button" class="btn btn-secondary" :disabled="!here" @click="put('')">Remove</button>
+                        </div>
+                    </aside>
+                    <div v-if="!wide && insertOpen && at === null" class="insert" @mousedown.prevent>
+                        <h2 id="insert">Insert where you write</h2>
+                        <button type="button" class="btn btn-secondary" @click="insertOpen = false">Done</button>
+                        <div role="group" aria-labelledby="insert">
+                            <button v-for="i in inserts" :key="i.what" type="button" class="btn btn-secondary" @click="insert(i.what)">{{ i.label }}</button>
+                        </div>
+                        <button v-if="copying" type="button" class="link" @click="copyHere">Use the chords of {{ copying.name }} here</button>
                     </div>
-                    <div v-if="others.length" class="choose" role="group" aria-label="Other chords in this song" @mousedown.prevent>
-                        <button v-for="c in others" :key="c" type="button" class="btn btn-secondary" :disabled="at === null" :aria-pressed="here?.chord === c" @click="put(c)">{{ show(c) }}</button>
+                    <div v-if="at === null && !insertOpen" class="dock" @mousedown.prevent>
+                        <p class="quiet">Tap above a word for a chord.</p>
+                        <button type="button" class="btn btn-secondary" @click="insertOpen = true">Insert</button>
                     </div>
-                    <div class="shift" @mousedown.prevent>
-                        <button type="button" class="btn btn-secondary" aria-label="Move the chord to the left" :disabled="!here" @click="nudge(-1)">←</button>
-                        <button type="button" class="btn btn-secondary" aria-label="Move the chord to the right" :disabled="!here" @click="nudge(1)">→</button>
-                        <button type="button" class="btn btn-secondary" :disabled="!here" @click="put('')">Remove</button>
-                    </div>
-                </aside>
-                <div v-if="at === null && !orderOpen" class="dock">
-                    <p class="quiet">Tap above a word for a chord.</p>
-                    <button type="button" class="btn btn-secondary" @click="orderOpen = true">Parts</button>
                 </div>
             </div>
         </div>
@@ -742,6 +694,13 @@ p {
         margin-left: auto;
     }
 
+    .names {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-left: 24px;
+    }
+
     p {
         flex: 1 1 100%;
     }
@@ -761,45 +720,35 @@ p {
 
 .desk {
     display: grid;
-    grid-template-columns: 270px minmax(0, 1fr) 260px;
+    grid-template-columns: minmax(0, 1fr) 280px;
     align-items: start;
     gap: 48px;
 }
 
-.order,
-.chords {
+.side {
     position: sticky;
     top: 92px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
 }
 
 .song {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 12px;
     padding-bottom: 32px;
 }
 
-.heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
+.sheet {
+    padding: 4px 20px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    background: var(--panel);
 
-.name {
-    flex: 1 1 120px;
-    min-width: 0;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--muted);
-    font-weight: 600;
-
-    &::placeholder {
-        color: var(--muted);
-        font-weight: 400;
-        opacity: 1;
+    &:focus-within {
+        border-color: var(--chord);
+        box-shadow: inset 0 0 0 1px var(--chord);
     }
 }
 
@@ -837,78 +786,6 @@ p {
     &:focus-visible {
         outline: 0;
     }
-}
-
-.alone-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-}
-
-.alone {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 8px 0 0;
-    border: 0;
-    border-radius: 4px;
-    background: none;
-    color: var(--chord);
-    font-family: var(--heading);
-    font-size: 1.25rem;
-    font-weight: 700;
-    text-align: left;
-
-    &:hover,
-    &:focus-visible {
-        background: var(--pick);
-    }
-
-    &.more {
-        padding: 0;
-        color: var(--muted);
-        text-align: center;
-    }
-}
-
-.comment {
-    width: 100%;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--muted);
-    font-size: 1.15rem;
-    font-style: italic;
-
-    &::placeholder {
-        color: var(--muted);
-        opacity: 1;
-    }
-}
-
-.again {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
-    padding: 12px 14px;
-    border-radius: 6px;
-    background: var(--pick);
-
-    strong {
-        font-weight: 600;
-    }
-}
-
-.raw {
-    width: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--text);
-    font-family: var(--mono);
-    font-size: 0.95rem;
-    resize: none;
 }
 
 .chords {
@@ -952,36 +829,53 @@ p {
     display: none;
 }
 
-// The order and the chords come up from below, one at a time
+// The chords, and what can be inserted, come up from below, one at a time
 @media (max-width: 1099.98px) {
     .desk {
-        display: flex;
-        flex-direction: column;
-        align-items: stretch;
-        gap: 0;
+        display: block;
     }
 
-    .order,
-    .chords,
-    .dock {
-        position: sticky;
+    .side {
         top: auto;
         bottom: calc(88px + env(safe-area-inset-bottom));
         z-index: 2;
         margin: 0 -12px;
+    }
+
+    .chords,
+    .insert,
+    .dock {
         padding: 12px;
         border: 1px solid var(--edge);
         border-radius: 8px;
         background: var(--panel);
     }
 
-    .order {
-        order: 1;
-    }
-
-    .order:not(.open),
     .chords:not(.open) {
         display: none;
+    }
+
+    .insert {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+
+        h2 {
+            margin: 0;
+            font-family: inherit;
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--muted);
+        }
+
+        [role="group"] {
+            display: flex;
+            flex: 1 0 100%;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
     }
 
     .chords {
@@ -1056,6 +950,11 @@ p {
 
     .tools .btn {
         padding: 0 12px;
+    }
+
+    .sheet {
+        margin: 0 -12px;
+        padding: 4px 12px 16px;
     }
 }
 </style>

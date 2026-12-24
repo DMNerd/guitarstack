@@ -74,7 +74,7 @@ function build(lines: { text: string; marks: Mark[] }[]): { text: string; marks:
     return { text: lines.map((l) => l.text).join("\n"), marks };
 }
 
-export function readDoc(content: string): SongDoc {
+export function readDoc(content: string, keepEmpty = false): SongDoc {
     const lines = content.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trimEnd());
     const head: string[] = [], types: Record<string, string> = {}, body: { text: string; marks: Mark[] }[] = [];
     let i = 0;
@@ -107,8 +107,8 @@ export function readDoc(content: string): SongDoc {
             inSection = false;
             ended = true;
         } else if (!line) {
-            // An empty line inside a section shows nowhere, and here it would end the section
-            if (!inSection) {
+            // An empty line inside a section shows nowhere in a saved song, and here it would end the section
+            if (!inSection || keepEmpty) {
                 ended = false;
                 body.push({ text: "", marks: [] });
             }
@@ -293,11 +293,30 @@ export function changeText(doc: SongDoc, text: string, caret = text.length): Son
     return { ...doc, text, marks };
 }
 
+/** Copies a selection with its chords, and says what the song is without it. */
+export function takePiece(doc: SongDoc, from: number, to: number): { piece: SongDoc; rest: SongDoc } {
+    const { text } = doc, ends = (pos: number) => pos === text.length || text[pos] === "\n";
+    // A chord behind the last letter of a line belongs to that line
+    const taken = doc.marks.filter((m) => m.pos > from && m.pos < to || m.pos === from && (!ends(from) || lineAt(text, from).from === from) || m.pos === to && ends(to));
+    const left = { ...doc, marks: doc.marks.filter((m) => !taken.includes(m)) };
+    return {
+        piece: { head: [], text: text.slice(from, to), marks: taken.map((m) => ({ ...m, pos: m.pos - from })), types: doc.types },
+        rest: changeText(left, text.slice(0, from) + text.slice(to), from),
+    };
+}
+
+/** The words with their chords in brackets, for other programs. */
+export function withChords(piece: SongDoc): string {
+    return putIn(piece.text, piece.marks, 0);
+}
+
 /** Puts a piece of ChordPro into the words, in place of what is selected there. */
 export function insertSong(doc: SongDoc, from: number, to: number, piece: SongDoc): SongDoc {
     const text = doc.text.slice(0, from) + piece.text + doc.text.slice(to);
     const cut = changeText(doc, doc.text.slice(0, from) + doc.text.slice(to), from);
-    const moved = cut.marks.map((m) => m.pos > from || m.pos === from && cut.text[from] !== "\n" && from < cut.text.length ? { ...m, pos: m.pos + piece.text.length } : m);
+    const moved = cut.marks.map((m) =>
+        m.pos > from || m.pos === from && (cut.text[from] !== "\n" && from < cut.text.length || lineAt(cut.text, from).from === from) ? { ...m, pos: m.pos + piece.text.length } : m
+    );
     const marks = [...moved, ...piece.marks.map((m) => ({ ...m, pos: m.pos + from }))].sort((a, b) => a.pos - b.pos);
     return { ...doc, text, marks, types: { ...piece.types, ...doc.types } };
 }
@@ -348,7 +367,7 @@ export function placeByWidth(text: string, width: Width): string {
 
 /** A copied song or a part of one, with chords above the words or in brackets. */
 export function readPiece(text: string): SongDoc {
-    return readDoc(/^\s*\{\s*\w+\s*:?.*\}\s*$/m.test(text) ? text : textToChordPro(text, { title: "", artist: "" }));
+    return readDoc(/^\s*\{\s*\w+\s*:?.*\}\s*$/m.test(text) ? text : textToChordPro(text, { title: "", artist: "" }), true);
 }
 
 /** Makes chords out of those typed among the words: in brackets, or on a line above them. */
@@ -466,144 +485,42 @@ export function copyChords(doc: SongDoc, from: Block, to: Block): SongDoc {
     return { ...doc, marks: [...doc.marks, ...added].sort((a, b) => a.pos - b.pos) };
 }
 
-// ---- The parts of a song, to edit each on its own
+// ---- The lines of a song, while someone writes
 
-/** Lines of one kind in a row. `from` and `to` are places in the whole text. */
-export interface Segment {
-    kind: "words" | "chords" | "comment" | "repeat" | "raw" | "tab";
-    from: number;
-    to: number;
-    /** The words as they are, or what a remark or a repeated chorus says. */
-    text: string;
+export type LineKind = "words" | "name" | "code" | "tab";
+
+/** What each line of the text is. */
+export function lineKinds(doc: SongDoc): LineKind[] {
+    let inTab = false;
+    return doc.text.split("\n").map((text) => {
+        const tab = inTab || TAB_START.test(text);
+        inTab = tab && !TAB_END.test(text);
+        return tab ? "tab" : nameIn(text, doc.types) !== null ? "name" : DIRECTIVE.test(text) || /^\s*#/.test(text) ? "code" : "words";
+    });
 }
-export interface SongPart {
-    name: string;
-    /** Where its lines are. Its name stands above them. */
-    from: number;
-    to: number;
-    segments: Segment[];
+
+export function lineAt(text: string, pos: number): { from: number; to: number; text: string } {
+    const from = pos ? text.lastIndexOf("\n", pos - 1) + 1 : 0, end = text.indexOf("\n", pos), to = end < 0 ? text.length : end;
+    return { from, to, text: text.slice(from, to) };
 }
 
 /**
- * The same blocks as in `docBlocks`, together with their empty lines, so that nothing jumps while someone types.
- * Between two parts stands one empty line that belongs to neither.
+ * Puts a line into the song: a name like [Chorus], or {chorus}. It goes above the line with the caret,
+ * or below the verse when the caret stands at its end. Says where the writing goes on.
  */
-export function songParts(doc: SongDoc): SongPart[] {
-    interface Row {
-        from: number;
-        to: number;
-        kind: Segment["kind"] | "blank" | "skip";
-        text: string;
-    }
-    const known = new Map(docBlocks(doc).flatMap((b) => b.lines).map((l) => [l.start, l]));
-    const parts: SongPart[] = [];
-    let name = "", below = 0, rows: Row[] = [], start = 0, inTab = false;
-    const close = (last = false) => {
-        if (!last && rows.at(-1)?.kind === "blank") {
-            rows.pop();
-        }
-        if (!name && !rows.length) {
-            return;
-        }
-        const segments: Segment[] = [];
-        const onlyWords = rows.every((r) => r.kind === "words" || r.kind === "blank");
-        for (const row of rows) {
-            // Empty lines go with the words before them
-            const kind = row.kind === "blank" ? onlyWords || segments.at(-1)?.kind === "words" ? "words" : "skip" : row.kind, above = segments.at(-1);
-            if (kind === "skip") {
-                continue;
-            }
-            if (above && above.kind === kind && (kind === "words" || kind === "tab") && above.to + 1 === row.from) {
-                above.to = row.to;
-                above.text = doc.text.slice(above.from, above.to);
-            } else {
-                segments.push({ kind, from: row.from, to: row.to, text: row.text });
-            }
-        }
-        const from = rows[0]?.from ?? below;
-        parts.push({ name, from, to: rows.at(-1)?.to ?? from, segments: rows.length ? segments : [{ kind: "words", from, to: from, text: "" }] });
+export function insertLine(doc: SongDoc, caret: number, line: string): { doc: SongDoc; caret: number } {
+    const { text } = doc, { from, to, text: here } = lineAt(text, caret), name = line.startsWith("[");
+    const blankBelow = to === text.length || !lineAt(text, to + 1).text.trim(), blankAbove = !from || !lineAt(text, from - 1).text.trim();
+    const free = !here.trim() && !doc.marks.some((m) => m.pos >= from && m.pos <= to), below = !free && caret === to && blankBelow;
+    // A name needs a line under it to write on
+    const under = name && (free || below) && blankBelow ? "\n" : "";
+    const before = free ? blankAbove ? "" : "\n" : below ? "\n\n" : "", put = before + line + (free || below ? under : "\n"), at = below ? to : from;
+    const marks = doc.marks.map((m) => m.pos > at || m.pos === at && !below ? { ...m, pos: m.pos + put.length } : m);
+    const start = at + before.length, inside = /^\{\w+: \}$/.test(line);
+    return {
+        doc: { ...doc, text: text.slice(0, at) + put + text.slice(at), marks },
+        caret: inside ? start + line.length - 1 : free || below ? start + line.length + (name ? 1 : 0) : caret + put.length,
     };
-    for (const text of doc.text.split("\n")) {
-        const from = start, to = from + text.length, line = known.get(from), next = inTab ? null : nameIn(text, doc.types);
-        start = to + 1;
-        const tab: boolean = inTab || TAB_START.test(text);
-        inTab = tab && !TAB_END.test(text);
-        if (next !== null || !tab && line && rows.at(-1)?.kind === "blank") {
-            close();
-            [name, rows, below] = [next ?? "", [], to];
-        }
-        if (next !== null) {
-            continue;
-        }
-        const kind = !line ? tab ? "skip" : "blank" : line.kind === "comment" && /^\s*\{\s*chorus\b/i.test(text) ? "repeat" : line.kind === "words" && !text.trim() ? "chords" : line.kind;
-        rows.push({ from, to, kind, text: kind === "comment" || kind === "repeat" ? line!.text : text });
-    }
-    close(true);
-    return parts;
-}
-
-/** Gives every name a line below it to write on. The caret moves along. */
-export function tidy(doc: SongDoc, caret = 0): { doc: SongDoc; caret: number } {
-    for (;;) {
-        // A name without lines says that it starts where its name ends
-        const bare = songParts(doc).find((p) => p.name && p.from === p.to && doc.text[p.from - 1] === "]");
-        if (!bare) {
-            return { doc, caret };
-        }
-        const at = bare.from;
-        doc = { ...doc, text: doc.text.slice(0, at) + "\n" + doc.text.slice(at), marks: doc.marks.map((m) => m.pos > at ? { ...m, pos: m.pos + 1 } : m) };
-        caret += caret >= at ? 1 : 0;
-    }
-}
-
-interface Piece {
-    name: string;
-    text: string;
-    marks: Mark[];
-}
-
-const pieces = (doc: SongDoc): Piece[] =>
-    songParts(doc).map((p) => ({ name: p.name, text: doc.text.slice(p.from, p.to), marks: doc.marks.filter((m) => m.pos >= p.from && m.pos <= p.to).map((m) => ({ ...m, pos: m.pos - p.from })) }));
-
-function join(doc: SongDoc, all: Piece[]): SongDoc {
-    const kept = all.map((p) => {
-        const text = p.text.replace(/\n+$/, "");
-        return p.marks.some((m) => m.pos > text.length) ? p : { ...p, text };
-    }).filter((p) => p.name || p.text || p.marks.length);
-    const made = build(kept.flatMap((p) => [...p.name ? [{ text: `[${p.name}]`, marks: [] }] : [], { text: p.text, marks: p.marks }, { text: "", marks: [] }]).slice(0, -1));
-    return tidy({ ...doc, ...made }).doc;
-}
-
-export function movePart(doc: SongDoc, index: number, by: number): SongDoc {
-    const all = pieces(doc), [part] = all.splice(index, 1);
-    all.splice(index + by, 0, part);
-    return join(doc, all);
-}
-
-export function removePart(doc: SongDoc, index: number): SongDoc {
-    return join(doc, pieces(doc).toSpliced(index, 1));
-}
-
-/** Adds a part below another one: a name to write under, or a line like {chorus}. */
-export function addPart(doc: SongDoc, after: number, part: { name?: string; text?: string }): { doc: SongDoc; index: number } {
-    const all = pieces(doc), made = { name: part.name ?? "", text: part.text ?? "", marks: [] };
-    all.splice(after + 1, 0, made);
-    return { doc: join(doc, all), index: all.slice(0, after + 1).filter((p) => p.name || p.text.trim() || p.marks.length).length };
-}
-
-export function renamePart(doc: SongDoc, index: number, value: string): SongDoc {
-    const all = pieces(doc), old = all[index].name, name = value.replace(/[\[\]{}\n]/g, " ").trim();
-    if (name === old) {
-        return doc;
-    }
-    all[index] = { ...all[index], name };
-    const types = { ...doc.types };
-    if (name) {
-        // A chorus stays one under a name that says nothing about it
-        const was = old ? types[old] ?? sectionType(old) : "verse", says = sectionType(name);
-        types[name] ??= says === "verse" && !/verse|slok|intro|solo|\d/i.test(name) ? was : says;
-    }
-    return join({ ...doc, types }, all);
 }
 
 /** Writes the chords of a line that has no words. */

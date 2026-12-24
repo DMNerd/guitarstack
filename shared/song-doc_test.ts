@@ -1,29 +1,27 @@
 import assert from "node:assert/strict";
 import { parseChordPro } from "./chordpro.ts";
 import {
-    addPart,
     changeText,
     chordsFrom,
     copyChords,
     docBlocks,
     getHead,
     guessKey,
+    insertLine,
     insertSong,
     keyChords,
-    movePart,
+    lineKinds,
     nextName,
     placeByWidth,
     readChord,
     readDoc,
     readPiece,
-    removePart,
-    renamePart,
     samePlace,
     setChordRow,
     setHead,
-    songParts,
     takeInTyped,
-    tidy,
+    takePiece,
+    withChords,
     writeDoc,
 } from "./song-doc.ts";
 
@@ -151,47 +149,6 @@ Deno.test("new sections are called what the song calls them", () => {
 });
 
 const plain = (text: string) => ({ head: [], types: {}, marks: [], text });
-const parts = (doc: ReturnType<typeof readDoc>) => songParts(doc).map((p) => [p.name, ...p.segments.map((s) => `${s.kind}:${s.text}`)]);
-
-Deno.test("a song is edited in parts", () => {
-    const doc = readDoc("[C]la\nlo\n\n{soc: R}\n[F] [G]\nla\n{eoc}\n\n{chorus}\n\n{c: slow}\n{sot}\ne|--1\n\nB|--1\n{eot}");
-    assert.deepEqual(parts(doc), [["", "words:la\nlo"], ["R", "chords: ", "words:la"], ["", "repeat:R"], ["", "comment:slow", "tab:e|--1\n\nB|--1"]]);
-    for (const p of songParts(doc)) {
-        for (const s of p.segments) {
-            assert.ok(s.kind === "comment" || s.kind === "repeat" || doc.text.slice(s.from, s.to) === s.text);
-        }
-    }
-});
-
-Deno.test("empty lines stay with the part above while someone types", () => {
-    const at = (text: string) => parts({ head: [], types: {}, marks: [], text });
-    assert.deepEqual(at(""), [["", "words:"]]);
-    assert.deepEqual(at("a\n\n"), [["", "words:a\n\n"]]);
-    assert.deepEqual(at("a\n\n\nb"), [["", "words:a\n"], ["", "words:b"]]);
-    assert.deepEqual(at("a\n\nb"), [["", "words:a"], ["", "words:b"]]);
-    assert.deepEqual(at("\n\nb"), [["", "words:"], ["", "words:b"]]);
-});
-
-Deno.test("a name gets a line to write on", () => {
-    const two = tidy({ head: [], types: {}, marks: [], text: "[One]\n\n[Two]" }, 5);
-    assert.deepEqual([two.doc.text, two.caret, songParts(two.doc).map((p) => p.from)], ["[One]\n\n\n[Two]\n", 6, [6, 14]]);
-});
-
-Deno.test("parts are moved, added, renamed and removed with their chords", () => {
-    const doc = readDoc("{title: A}\n\n[C]one\n\n{soc: R}\n[F]two\n{eoc}\n\nthree [G]");
-    const song = (d: typeof doc) => writeDoc(d).slice("{title: A}\n\n".length).trim();
-    assert.equal(song(movePart(doc, 1, -1)), "{start_of_chorus: R}\n[F]two\n{end_of_chorus}\n\n[C]one\n\nthree [G]");
-    assert.equal(song(removePart(doc, 1)), "[C]one\n\nthree [G]");
-    assert.equal(song(removePart(removePart(removePart(doc, 0), 0), 0)), "");
-    const more = addPart(doc, 0, { text: "{chorus}" });
-    assert.deepEqual([more.index, song(more.doc)], [1, "[C]one\n\n{chorus}\n\n{start_of_chorus: R}\n[F]two\n{end_of_chorus}\n\nthree [G]"]);
-    const first = addPart(readDoc(""), 0, { name: "Verse 1" });
-    assert.deepEqual([first.index, first.doc.text], [0, "[Verse 1]\n"]);
-    assert.match(song(renamePart(doc, 1, "Hlavní")), /start_of_chorus: Hlavní/);
-    assert.match(song(renamePart(doc, 1, "Sloka 2")), /start_of_verse: Sloka 2/);
-    assert.equal(song(renamePart(doc, 1, "")), "[C]one\n\n[F]two\n\nthree [G]");
-});
-
 Deno.test("a chord alone in brackets is a chord, and a section named like one stays", () => {
     assert.equal(writeDoc(takeInTyped(plain("[Am]\nla"), (t) => t.length)).trim(), "[Am]\nla");
     const named = "{start_of_verse: A}\nla\n{end_of_verse}\n";
@@ -201,4 +158,56 @@ Deno.test("a chord alone in brackets is a chord, and a section named like one st
 Deno.test("a line of chords is rewritten", () => {
     const doc = setChordRow(readDoc("[C][G]\n[F]la"), 0, ["C", "G", "Am"]);
     assert.equal(writeDoc(doc), "[C] [G] [Am]\n[F]la\n");
+});
+
+Deno.test("the lines of a song are told apart", () => {
+    const doc = readDoc("{start_of_verse: One}\n[Am]Words\n{end_of_verse}\n\n{comment: Slowly}\n{start_of_tab}\ne|--0--|\n{end_of_tab}\n[Am] [F]");
+    assert.deepEqual(lineKinds(doc), ["name", "words", "words", "code", "tab", "tab", "tab", "words"]);
+});
+
+Deno.test("a name or a note goes where the caret is", () => {
+    /** The caret is written as "|" */
+    const insert = (text: string, line: string) => {
+        const at = text.indexOf("|"), made = insertLine(readDoc(text.replace("|", "")), at, line);
+        return made.doc.text.slice(0, made.caret) + "|" + made.doc.text.slice(made.caret);
+    };
+    assert.equal(insert("|", "[Verse 1]"), "[Verse 1]\n|");
+    // Behind a verse, a new part starts
+    assert.equal(insert("One\nTwo|", "[Chorus]"), "One\nTwo\n\n[Chorus]\n|");
+    assert.equal(insert("One|\n\nTwo", "{chorus}"), "One\n\n{chorus}|\n\nTwo");
+    // Inside one, the line goes above
+    assert.equal(insert("One\nT|wo", "[Chorus]"), "One\n[Chorus]\nT|wo");
+    assert.equal(insert("|One\nTwo", "[Verse 1]"), "[Verse 1]\n|One\nTwo");
+    assert.equal(insert("One|\n\nTwo", "{comment: }"), "One\n\n{comment: |}\n\nTwo");
+    const doc = readDoc("One\n\nTwo");
+    assert.equal(insertLine(doc, 4, "[B]").doc.text, "One\n\n[B]\nTwo");
+});
+
+Deno.test("chords stay when a line is put in", () => {
+    const doc = readDoc("[Am]One [G]two[E]\n[F]Three");
+    assert.equal(writeDoc(insertLine(doc, 0, "{comment: }").doc), "{comment: }\n[Am]One [G]two[E]\n[F]Three\n");
+    assert.equal(writeDoc(insertLine(readDoc("One [G]two[E]"), 7, "{chorus}").doc), "One [G]two[E]\n\n{chorus}\n");
+});
+
+Deno.test("a verse that is cut and pasted takes its chords along", () => {
+    const doc = readDoc("{start_of_verse: One}\n[Am]First [G]line[E]\n{end_of_verse}\n\n{start_of_verse: Two}\n[F]Second\n{end_of_verse}\n");
+    const { piece, rest } = takePiece(doc, 0, doc.text.indexOf("[Two]"));
+    assert.equal(withChords(piece), "[One]\n[Am]First [G]line[E]\n\n".trimEnd());
+    assert.equal(writeDoc(rest), "{start_of_verse: Two}\n[F]Second\n{end_of_verse}\n");
+    const end = insertSong(rest, rest.text.length, rest.text.length, readDoc("")),
+        moved = insertSong(end, end.text.length, end.text.length, { ...piece, text: "\n\n" + piece.text, marks: piece.marks.map((m) => ({ ...m, pos: m.pos + 2 })) });
+    assert.equal(writeDoc(moved), "{start_of_verse: Two}\n[F]Second\n{end_of_verse}\n\n{start_of_verse: One}\n[Am]First [G]line[E]\n{end_of_verse}\n");
+    // And back where it was
+    assert.equal(writeDoc(insertSong(rest, 0, 0, piece)), writeDoc(doc));
+});
+
+Deno.test("a chord goes with its own line only", () => {
+    const doc = readDoc("[Am]One[G]\n[F]Two");
+    assert.equal(withChords(takePiece(doc, 3, 7).piece), "\n[F]Two");
+    assert.equal(writeDoc(takePiece(doc, 3, 7).rest), "[Am]One[G]\n");
+    assert.equal(withChords(takePiece(doc, 0, 4).piece), "[Am]One[G]");
+});
+
+Deno.test("empty lines stay when a song is pasted", () => {
+    assert.equal(readPiece("[Verse 1]\nAm\nOne\n\nG\nTwo\n\nThree").text, "[Verse 1]\nOne\n\nTwo\n\nThree");
 });
