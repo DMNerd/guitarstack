@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
-import { api, type Entry, message, songURL } from "../api.ts";
+import { fretboardURL, readTuning, songChords } from "../../../shared/fretboard.ts";
+import { api, type Entry, message, neighbours, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
 import PartSwitch from "../components/PartSwitch.vue";
@@ -77,6 +78,24 @@ function setKey(up: number) {
         localStorage.removeItem(`song-key:${id.value}`);
     }
 }
+
+// ---- Tuning Visualizer
+
+const tuningVisualizer = ref<string | null>(null);
+/** The song on the fretboard, or one of its chords. The names stay English, whatever the page shows. */
+function fretboard(chord?: string) {
+    const from = songKey(sheet.value);
+    return tuningVisualizer.value
+        ? fretboardURL(tuningVisualizer.value, {
+            strings: readTuning(sheet.value.tuning),
+            capo: sheet.value.capo,
+            key: transposeChord(from, keyInterval(from, steps.value)),
+            chord,
+        })
+        : "";
+}
+const songLink = computed(() => fretboard());
+const chordLinks = computed(() => tuningVisualizer.value ? songChords(sheet.value, steps.value).map((c) => ({ name: german ? toGerman(c) : c, url: fretboard(c) })) : []);
 
 // ---- Scrolling
 
@@ -187,6 +206,7 @@ watch(id, open);
 onMounted(() => {
     open();
     load();
+    neighbours().then((n) => tuningVisualizer.value = n.tuningVisualizer, () => {});
 });
 onBeforeUnmount(stop);
 </script>
@@ -270,6 +290,7 @@ onBeforeUnmount(stop);
                             <button type="button" class="btn btn-secondary" aria-label="Key up" @click="setKey(steps + 1)">+</button>
                             <button v-if="steps" type="button" class="reset" @click="setKey(0)">Back to {{ keys[0] }}</button>
                         </div>
+                        <a v-if="songLink" class="btn btn-secondary" :href="songLink" target="_blank" rel="noopener">Show on fretboard</a>
                         <div role="group" aria-label="Text size">
                             <span class="quiet">Text size</span>
                             <button type="button" class="btn btn-secondary" aria-label="Smaller text" :disabled="size <= 14" @click="size -= 2">−</button>
@@ -283,6 +304,15 @@ onBeforeUnmount(stop);
 
                     <SongVideo v-if="showVideo" :key="id" :song-id="id" :youtube="youtube" :has-tab="Boolean(tabId)" :title="sheet.title || id" :artist="sheet.artist" @change="changeVideo"
                         @close="showVideo = false" />
+
+                    <details v-if="chordLinks.length" :key="id" class="chord-list">
+                        <summary>Chords in this song</summary>
+                        <ul>
+                            <li v-for="c in chordLinks" :key="c.name">
+                                <a :href="c.url" target="_blank" rel="noopener">{{ c.name }}</a>
+                            </li>
+                        </ul>
+                    </details>
 
                     <ChordSheet :content="content" :steps="steps" :german="german" :style="{ fontSize: `${size}px` }" />
 
@@ -420,7 +450,7 @@ onBeforeUnmount(stop);
 .controls {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px 32px;
+    gap: 12px 24px;
     margin: 24px 0 28px;
     padding: 12px 0;
     border: solid var(--line);
@@ -462,6 +492,44 @@ onBeforeUnmount(stop);
 
     &:hover {
         color: var(--text);
+    }
+}
+
+.chord-list {
+    margin: -16px 0 28px;
+
+    summary {
+        width: fit-content;
+        padding: 10px 0;
+        font-weight: 500;
+    }
+
+    ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 4px 0 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    a {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--edge);
+        border-radius: 6px;
+        font-family: var(--heading);
+        font-size: 1.12rem;
+        font-weight: 700;
+        text-decoration: none;
+
+        &:hover {
+            background: var(--pick);
+        }
     }
 }
 
