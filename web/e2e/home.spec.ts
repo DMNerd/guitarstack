@@ -87,6 +87,27 @@ test.describe("song list", () => {
         await expect(rows(page).filter({ hasText: DEMO_TAB_TITLE })).toBeVisible();
     });
 
+    test("a tab can be left before it has loaded", async ({ page }) => {
+        // Errors on the page fail the test, see fixtures.ts
+        let answer = () => {};
+        const held = new Promise<void>((resolve) => answer = resolve);
+        await page.route(`**/api/tab/${TAB_ID}`, async (route) => {
+            await held;
+            await route.continue();
+        });
+        const asked = page.waitForRequest(`**/api/tab/${TAB_ID}`);
+        await rows(page).filter({ hasText: DEMO_TAB_TITLE }).getByRole("link").click();
+        await asked;
+        await page.goBack();
+        await expect(page).toHaveURL(/\/songs$/);
+        const answered = page.waitForResponse(`**/api/tab/${TAB_ID}`);
+        answer();
+        await answered;
+        await page.waitForTimeout(500);
+        await expect(rows(page).filter({ hasText: DEMO_TAB_TITLE })).toBeVisible();
+        await expect(page).toHaveTitle(/^Songs/);
+    });
+
     test("the star adds a song to the favourites", async ({ page }) => {
         await page.request.post("/api/library/fav", { data: { tabId: TAB_ID, fav: false } });
         await page.goto("/songs");

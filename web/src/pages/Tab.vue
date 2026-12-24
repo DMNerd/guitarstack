@@ -376,6 +376,9 @@ export default defineComponent({
     // Mounted
     async mounted() {
         this.isLoggedIn = await isLoggedIn();
+        if (this._left) {
+            return;
+        }
         if (this.isLoggedIn) {
             neighbours().then((n) => this.tuningVisualizer = n.tuningVisualizer, () => {});
         }
@@ -404,6 +407,9 @@ export default defineComponent({
 
             // Load the AlphaTab
             await this.load(trackID);
+            if (this._left) {
+                return;
+            }
 
             window.addEventListener("keydown", this.keyEvents);
 
@@ -436,6 +442,9 @@ export default defineComponent({
             };
             window.addEventListener("click", this._onDocumentClick);
         } catch (e) {
+            if (this._left) {
+                return;
+            }
             notify({
                 type: "error",
                 title: "Error",
@@ -449,6 +458,8 @@ export default defineComponent({
     },
     beforeUnmount() {
         console.log("Before unmount");
+        // The tab may still be loading, which has to stop then
+        this._left = true;
         this.destroyContainer();
         window.removeEventListener("keydown", this.keyEvents);
         window.removeEventListener("pointerdown", this.keepAudioDeviceAwake);
@@ -459,7 +470,7 @@ export default defineComponent({
             this._onDocumentClick = undefined;
         }
 
-        this.socket.disconnect();
+        this.socket?.disconnect();
     },
     methods: {
         async load(trackID) {
@@ -470,6 +481,9 @@ export default defineComponent({
             const res = await fetch(baseURL + `/api/tab/${this.tabID}`, {
                 credentials: "include",
             });
+            if (this._left) {
+                return;
+            }
 
             try {
                 await checkFetch(res);
@@ -492,9 +506,16 @@ export default defineComponent({
             }
 
             const tempToken = await this.getTempToken();
+            if (this._left) {
+                return;
+            }
 
             // Requested trackID may be invalid, so we need to get the actual trackID used
             trackID = await this.initContainer(tempToken, trackID);
+            if (this._left) {
+                this.destroyContainer();
+                return;
+            }
 
             this.setConfig("trackID", trackID);
         },
