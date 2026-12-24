@@ -6,6 +6,7 @@ import { api, message, type SongInfo, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
 import PartSwitch from "../components/PartSwitch.vue";
+import SongVideo from "../components/SongVideo.vue";
 
 const route = useRoute(), router = useRouter();
 const german = getSetting().germanNotes;
@@ -19,6 +20,8 @@ const shown = computed(() => (songs.value ?? []).filter((s) => plain(`${s.title}
 const id = computed(() => String(route.params.id ?? ""));
 const content = ref("");
 const tabId = ref<string>();
+const youtube = ref<string>();
+const showVideo = ref(false);
 const songError = ref("");
 const sheet = computed(() => parseChordPro(content.value));
 const current = computed(() => songs.value?.find((s) => s.id === id.value));
@@ -88,17 +91,19 @@ function stop() {
 async function open() {
     stop();
     content.value = songError.value = "";
-    tabId.value = undefined;
+    tabId.value = youtube.value = undefined;
+    showVideo.value = false;
     const wanted = id.value;
     if (!wanted) {
         return;
     }
     steps.value = Number(localStorage.getItem(`song-key:${wanted}`)) || 0;
     try {
-        const answer = await api<{ content: string; tabId?: string }>(`/song/${encodeURIComponent(wanted)}`);
+        const answer = await api<{ content: string; tabId?: string; youtube?: string }>(`/song/${encodeURIComponent(wanted)}`);
         if (id.value === wanted) {
             content.value = answer.content;
             tabId.value = answer.tabId;
+            youtube.value = answer.youtube;
             if (answer.tabId) {
                 // Has the player ready before someone switches to the tab
                 import("./Tab.vue");
@@ -110,6 +115,11 @@ async function open() {
             songError.value = message(e);
         }
     }
+}
+
+function changeVideo(id?: string) {
+    youtube.value = id;
+    showVideo.value = Boolean(id);
 }
 
 async function remove() {
@@ -201,7 +211,13 @@ onBeforeUnmount(stop);
                             <output>{{ size }}</output>
                             <button type="button" class="btn btn-secondary" aria-label="Larger text" :disabled="size >= 40" @click="size += 2">+</button>
                         </div>
+                        <button type="button" class="btn btn-secondary video-button" :aria-expanded="showVideo" @click="showVideo = !showVideo">
+                            {{ !youtube ? "Add a video" : showVideo ? "Close video" : "Play video" }}
+                        </button>
                     </div>
+
+                    <SongVideo v-if="showVideo" :key="id" :song-id="id" :youtube="youtube" :has-tab="Boolean(tabId)" :title="sheet.title || id" :artist="sheet.artist" @change="changeVideo"
+                        @close="showVideo = false" />
 
                     <ChordSheet :content="content" :steps="steps" :german="german" :style="{ fontSize: `${size}px` }" />
 
@@ -288,7 +304,7 @@ onBeforeUnmount(stop);
     }
 }
 
-.controls .btn,
+.controls div .btn,
 .scroll-bar .btn-secondary {
     width: 44px;
     padding: 0;

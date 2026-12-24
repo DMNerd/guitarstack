@@ -70,4 +70,26 @@ test.describe("find", () => {
         await paste(page, "Saved Apart", chords);
         await switchBothWays(page, "Saved Apart");
     });
+
+    test("a video added to the chords is there for the tab too", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await page.route(/youtube(-nocookie)?\.com/, (route) => route.fulfill({ contentType: "text/html", body: "" }));
+        await paste(page, "With Video", `[Intro]\n${staff}\n\n${chords}`);
+        await page.getByRole("button", { name: "Add a video" }).click();
+        await expect(page.getByRole("link", { name: "Search YouTube" })).toHaveAttribute("href", "https://www.youtube.com/results?search_query=Traditional+With+Video");
+        await page.getByLabel("YouTube link").fill("https://example.com/watch?v=M7lc1UVf-VE");
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(page.getByRole("alert")).toHaveText("This is not a link to a YouTube video.");
+        await page.getByLabel("YouTube link").fill("https://youtu.be/M7lc1UVf-VE?si=x");
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(page.getByTitle("YouTube video")).toHaveAttribute("src", /embed\/M7lc1UVf-VE/);
+
+        await page.getByRole("navigation", { name: "Parts of this song" }).getByRole("link", { name: "Tab" }).click();
+        await page.getByRole("button", { name: "Audio" }).click();
+        await expect(page.getByRole("button", { name: "Youtube: M7lc1UVf-VE" })).toBeVisible();
+
+        await paste(page, "Without Video", chords);
+        await expect(page.getByRole("button", { name: "Add a video" })).toBeVisible();
+    });
 });

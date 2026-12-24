@@ -1,10 +1,13 @@
 // Routes for finding songs and for the chord songbook. Everything here needs a login.
 import { Context, Hono } from "@hono/hono";
+import { parseChordPro, setYoutube } from "../shared/chordpro.ts";
 import { type SongParts, songParts } from "../shared/parts.ts";
+import { youtubeID } from "../shared/youtube.ts";
 import { checkLogin } from "./auth.ts";
 import { getSong, search } from "./find.ts";
 import { checkSong, createSong, deleteSong, getSongFile, listSongs, sameSong, updateSong } from "./songs.ts";
-import { createTab, getAllTabs } from "./tab.ts";
+import { createTab, getAllTabs, getConfigJSON, removeYoutube } from "./tab.ts";
+import { type Youtube, YoutubeSchema } from "./zod.ts";
 
 type Fail = (c: Context, e: unknown) => Response;
 
@@ -25,6 +28,22 @@ async function saveTab({ sheet, tab }: SongParts): Promise<string | undefined> {
 async function tabOf(song: { title: string; artist: string }) {
     const tabs = await getAllTabs();
     return sameSong(song, tabs.filter((t) => !t.source)) ?? sameSong(song, tabs);
+}
+
+/** The videos of a tab, with the one kept in its song. Saving the sync of that one adds it to the tab. */
+export async function videosOf(tabVideos: Youtube[], songId?: string): Promise<Youtube[]> {
+    const id = songId && parseChordPro((await getSongFile(songId)).content).youtube;
+    return id && !tabVideos.some((v) => v.videoID === id) ? [YoutubeSchema.parse({ videoID: id }), ...tabVideos] : tabVideos;
+}
+
+/** Takes the video out of the song, if it is the one the song has. */
+export async function removeSongVideo(songId: string, videoID: string): Promise<void> {
+    await inTurn(async () => {
+        const { content } = await getSongFile(songId);
+        if (parseChordPro(content).youtube === videoID) {
+            await updateSong(songId, setYoutube(content, ""));
+        }
+    });
 }
 
 export function addLibraryRoutes(app: Hono, fail: Fail) {
@@ -78,7 +97,9 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
     });
     route("get", "/api/song/:id", async (c) => {
         const found = await getSongFile(c.req.param("id")!);
-        return { ...found, tabId: (await tabOf(found.song))?.id };
+        const tabId = (await tabOf(found.song))?.id;
+        const youtube = parseChordPro(found.content).youtube || (tabId && (await getConfigJSON(tabId))?.youtube[0]?.videoID) || undefined;
+        return { ...found, tabId, youtube };
     });
     route("post", "/api/song/:id", async (c) => {
         const { content } = await c.req.json();
@@ -88,6 +109,23 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
             const parts = songParts(content);
             return { tabId: (await tabOf(parts.sheet))?.id ?? await saveTab(parts) };
         });
+    });
+    route("post", "/api/song/:id/youtube", async (c) => {
+        const youtube = youtubeID(String((await c.req.json()).url ?? "")), id = c.req.param("id")!;
+        if (!youtube) {
+            throw new Error("This is not a link to a YouTube video.");
+        }
+        await inTurn(async () => await updateSong(id, setYoutube((await getSongFile(id)).content, youtube)));
+        return { youtube };
+    });
+    route("delete", "/api/song/:id/youtube/:videoID", async (c) => {
+        const id = c.req.param("id")!, videoID = c.req.param("videoID")!;
+        const tab = await tabOf((await getSongFile(id)).song);
+        await removeSongVideo(id, videoID);
+        if (tab) {
+            await removeYoutube(tab.id, videoID);
+        }
+        return {};
     });
     route("delete", "/api/song/:id", async (c) => {
         await deleteSong(c.req.param("id")!);

@@ -37,7 +37,7 @@ import sanitize from "sanitize-filename";
 import "@std/dotenv/load";
 import { socketIO } from "./socket.ts";
 import * as cheerio from "cheerio";
-import { addLibraryRoutes } from "./library.ts";
+import { addLibraryRoutes, removeSongVideo, videosOf } from "./library.ts";
 import { oidcName, passwordLogin } from "./oidc.ts";
 import { listSongs, sameSong } from "./songs.ts";
 import { getSeparateJob, isModelInstalled, isOrtInstalled, isSeparateBusy, startMute, startSeparate } from "./separate.ts";
@@ -292,7 +292,7 @@ export async function main() {
                 ok: true,
                 showOpenButtons: Deno.build.standalone && Deno.build.os === "windows",
                 tab: config.tab,
-                youtubeList: config.youtube,
+                youtubeList: await videosOf(config.youtube, songId),
                 audioList: config.audio,
                 filePath,
                 songId,
@@ -694,6 +694,10 @@ export async function main() {
 
             await checkTabExists(id);
             await removeYoutube(id, videoID);
+            const song = sameSong(await getTab(id), await listSongs());
+            if (song) {
+                await removeSongVideo(song.id, videoID);
+            }
 
             return c.json({
                 ok: true,

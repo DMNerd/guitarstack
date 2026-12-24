@@ -5,6 +5,7 @@ import * as GermanNotation from "@dmnerd/microtonal/german-notation";
 import * as Key from "@dmnerd/microtonal/key";
 import * as Note from "@dmnerd/microtonal/note";
 import { isStaffLine } from "./tab2xml.ts";
+import { youtubeID, youtubeURL } from "./youtube.ts";
 
 // Root, quality, optional bass. The quality alphabet keeps words like "Dad" out.
 const CHORD = /^([A-H][#b]?)((?:maj|min|mi|dim|aug|sus|add|no|omit|alt|M|m|\+|°|ø|o|\d|\(|\)|#|b|-|,)*)(?:\/([A-H][#b]?))?$/;
@@ -280,6 +281,8 @@ export interface Sheet {
     capo: number;
     tuning: string;
     source: string;
+    /** The id of the video that goes with the song. */
+    youtube: string;
     sections: Section[];
 }
 
@@ -339,7 +342,7 @@ export function toWords(line: string): Word[] {
 }
 
 export function parseChordPro(content: string): Sheet {
-    const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, tuning: "", source: "", sections: [] };
+    const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, tuning: "", source: "", youtube: "", sections: [] };
     let section: Section | null = null, inTab = false;
     const add = (line: SheetLine) => {
         if (!section) {
@@ -357,6 +360,8 @@ export function parseChordPro(content: string): Sheet {
                 sheet[name] ||= value;
             } else if (name === "capo") {
                 sheet.capo = parseInt(value) || 0;
+            } else if (name === "x_youtube") {
+                sheet.youtube ||= youtubeID(value);
             } else if (name === "comment") {
                 sheet.tuning ||= /^Tuning:\s*(.+)$/i.exec(value)?.[1] ?? "";
                 add({ kind: "comment", text: value });
@@ -399,6 +404,16 @@ export function parseChordPro(content: string): Sheet {
         parts.forEach((p) => p.chord = fromGerman(p.chord));
     }
     return sheet;
+}
+
+/** Puts the video into the song, in place of the one it has. No id takes it out. */
+export function setYoutube(content: string, id: string): string {
+    const lines = content.split("\n").filter((line) => !/^\s*\{\s*x_youtube\b.*\}\s*$/i.test(line));
+    if (id) {
+        const title = lines.findIndex((line) => /^\s*\{\s*(?:title|t)\s*:/i.test(line));
+        lines.splice(title + 1, 0, `{x_youtube: ${youtubeURL(id)}}`);
+    }
+    return lines.join("\n");
 }
 
 /** The song's key, or its first chord when no key is given. */

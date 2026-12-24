@@ -18,6 +18,20 @@ Deno.test("songs are plain files that can be added, changed and removed", async 
     await deleteSong(second);
 });
 
+Deno.test("a song's video also belongs to its tab", async () => {
+    const { removeSongVideo, videosOf } = await import("./library.ts");
+    const id = await createSong("{title: Video}\n{x_youtube: https://youtu.be/M7lc1UVf-VE}\n\n[Am]la");
+    const synced = [{ videoID: "M7lc1UVf-VE", syncMethod: "simple" as const, simpleSync: 1500, advancedSync: "" }];
+    assert.deepEqual((await videosOf([], id)).map((v) => v.videoID), ["M7lc1UVf-VE"]);
+    assert.equal(await videosOf(synced, id), synced);
+    assert.deepEqual(await videosOf([]), []);
+    await removeSongVideo(id, "aaaaaaaaaaa");
+    assert.equal((await videosOf([], id)).length, 1);
+    await removeSongVideo(id, "M7lc1UVf-VE");
+    assert.equal((await videosOf([], id)).length, 0);
+    await deleteSong(id);
+});
+
 Deno.test("bad names and empty songs are refused", async () => {
     for (const id of ["../x", "a/b", "..", "a\0b"]) {
         await assert.rejects(getSongFile(id), Error, id);
