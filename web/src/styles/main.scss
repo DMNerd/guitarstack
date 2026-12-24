@@ -348,6 +348,38 @@ a {
     color: var(--muted);
 }
 
+// Two or three views of the same thing
+.views {
+    display: flex;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    overflow: hidden;
+
+    button {
+        flex: 1;
+        min-height: 44px;
+        padding: 0 8px;
+        border: 0;
+        background: none;
+        color: var(--text);
+        font-weight: 500;
+        white-space: nowrap;
+
+        &:hover {
+            background: var(--panel);
+        }
+
+        &:focus-visible {
+            outline-offset: -3px;
+        }
+
+        &[aria-pressed="true"] {
+            background: var(--text);
+            color: var(--bg);
+        }
+    }
+}
+
 .song-head {
     display: flex;
     flex-wrap: wrap;

@@ -145,11 +145,11 @@ function merge(items: Item[], lyric: string): string {
     return out.trimEnd();
 }
 
-function sectionType(name: string): string {
+export function sectionType(name: string): string {
     if (/pre|post/i.test(name)) {
         return "verse";
     }
-    return /chorus|refrain|hook/i.test(name) ? "chorus" : /bridge/i.test(name) ? "bridge" : "verse";
+    return /chorus|refrain|refr[eé]n|^ref\b|hook/i.test(name) ? "chorus" : /bridge/i.test(name) ? "bridge" : "verse";
 }
 
 function bodyToChordPro(content: string): string {
