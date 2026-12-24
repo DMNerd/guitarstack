@@ -111,7 +111,10 @@ export async function getConfigJSON(id: string, excludeAudio = false): Promise<C
  */
 async function writeConfigJSON(id: string, config: ConfigJSON): Promise<void> {
     const configPath = getConfigJSONPath(id);
-    await Deno.writeTextFile(configPath, JSON.stringify(config, null, 2));
+    // Written next to the file and then swapped in, so that nobody reads half a file
+    const temp = path.join(path.dirname(configPath), `.${crypto.randomUUID()}.tmp`);
+    await Deno.writeTextFile(temp, JSON.stringify(config, null, 2));
+    await Deno.rename(temp, configPath);
 }
 
 export async function getAllTabs(): Promise<TabInfo[]> {
@@ -204,7 +207,10 @@ export async function getOrCreateTab(id: string): Promise<TabInfo | null> {
     try {
         return await getTab(id);
     } catch {
-        // Continue to create
+        // A file that can't be read may still hold the title, videos and sync, so it is never replaced
+        if (await tabExists(id)) {
+            return null;
+        }
     }
 
     // No config.json, try to find a valid tab file and create config.json
