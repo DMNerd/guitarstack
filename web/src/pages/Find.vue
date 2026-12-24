@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { api, message, songURL } from "../api.ts";
+import { api, message, neighbours, songURL } from "../api.ts";
 import { getSetting } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
 
@@ -119,7 +119,7 @@ onMounted(() => {
     if (query.value && Object.hasOwn(siteNames, from)) {
         search(from as Site, query.value);
     }
-    api<{ freetar: string | null }>("/find/options").then((o) => freetar.value = o.freetar, () => freetar.value = null);
+    neighbours().then((o) => freetar.value = o.freetar, () => freetar.value = null);
 });
 </script>
 

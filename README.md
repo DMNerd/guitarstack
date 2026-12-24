@@ -30,7 +30,7 @@ Prefer the original apps side by side? The [`separate-apps`](https://github.com/
 
 ## Optional parts
 
-Both are strongly recommended, and Guitarstack works without them.
+Guitarstack works without them. Freetar and single sign-on are strongly recommended.
 
 ### Freetar
 
@@ -43,6 +43,13 @@ check and save.
 | `compose.no-freetar.yaml` | Ultimate Guitar     | Copy the song and paste it    |
 
 Freetar has no login, so put one in front before others can reach it.
+
+### Tuning Visualizer
+
+[Tuning Visualizer](https://github.com/DMNerd/tuning-visualizer) draws scales and chords on a fretboard. Set `TUNING_VISUALIZER_URL` in `.env` to the address of one, and songs and tabs get a **Show on
+fretboard** link that opens it in a new tab with the tuning, capo and key. Songs also list their chords, each with its own link. Without the address, the links are hidden.
+
+A tuning is sent when the song spells it out (`D A D G B E`, from low to high) or uses a common name such as `Drop D`. Tabs show the link for tracks with 4 to 8 strings, once you are logged in.
 
 ### Single sign-on
 
