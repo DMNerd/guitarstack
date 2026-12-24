@@ -4,7 +4,10 @@
         <meta charset="UTF-8" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="apple-touch-icon" href="/icon-180.png" />
-        <link rel="manifest" href="/manifest.webmanifest" />
+        <!-- With the login, because a login page may stand in front of the whole address -->
+        <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="Guitarstack" />
         <meta name="theme-color" content="#f1f5f3" media="(prefers-color-scheme: light)" />
         <meta name="theme-color" content="#101715" media="(prefers-color-scheme: dark)" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />

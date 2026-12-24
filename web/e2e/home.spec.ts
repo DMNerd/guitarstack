@@ -47,6 +47,14 @@ test.describe("song list", () => {
         await expect(rows(page)).toHaveCount(0);
     });
 
+    test("a login page in front of the app is not taken for being offline", async ({ page }) => {
+        test.info().annotations.push({ type: "expect-errors" });
+        await page.route("**/api/library", (route) => route.fulfill({ status: 302, headers: { location: "https://login.example.com/" } }));
+        await page.goto("/songs");
+        await expect(page.getByRole("alert")).toHaveText("Your login has run out. Reload the page to log in again.");
+        await expect(page.locator("header").getByRole("status")).toHaveText("");
+    });
+
     test("search looks through chords and tabs", async ({ page }) => {
         await expect(rows(page).filter({ hasText: DEMO_TAB_TITLE })).toBeVisible();
         await expect(rows(page).filter({ hasText: BACKING_TRACK_TITLE })).toBeVisible();
