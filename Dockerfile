@@ -1,13 +1,13 @@
 ARG DENO_VERSION=2.9.5
 
-FROM denoland/deno:debian-${DENO_VERSION} AS web
+FROM docker.io/denoland/deno:debian-${DENO_VERSION} AS web
 WORKDIR /app
 COPY deno.jsonc .
 COPY shared shared
 COPY web web
 RUN cd web && deno install && deno run build
 
-FROM denoland/deno:debian-${DENO_VERSION}
+FROM docker.io/denoland/deno:debian-${DENO_VERSION}
 WORKDIR /app
 RUN apt-get update && \
     apt-get install --yes --no-install-recommends gosu && \
