@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { login, waitForDemoTab } from "./helpers.ts";
+import { ADMIN_EMAIL, ADMIN_PASSWORD, login, waitForDemoTab } from "./helpers.ts";
 
 test.describe("find", () => {
     for (
@@ -91,5 +91,15 @@ test.describe("find", () => {
 
         await paste(page, "Without Video", chords);
         await expect(page.getByRole("button", { name: "Add a video" })).toBeVisible();
+    });
+
+    test("a song handed over survives the login", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await page.goto(`/songs/new#text=${encodeURIComponent("Title: Before Login\nArtist: Traditional\n\nG        C\nla la la la la")}`);
+        await expect(page).toHaveURL("/login?next=/songs/new");
+        await page.getByLabel("Email").fill(ADMIN_EMAIL);
+        await page.getByLabel("Password").fill(ADMIN_PASSWORD);
+        await page.getByRole("button", { name: "Log in", exact: true }).click();
+        await expect(page.getByLabel("Title")).toHaveValue("Before Login");
     });
 });

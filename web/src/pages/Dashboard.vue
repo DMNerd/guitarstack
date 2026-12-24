@@ -16,7 +16,9 @@ onMounted(async () => {
     // Shared tabs and settings are the only pages without a login. The page inside may have sent
     // the visitor to the login already.
     if (!loggedIn.value && !/^\/(?:tab\/[^/]+$|settings|login)/.test(route.path) && !window.isDemo) {
-        router.replace({ path: "/login", query: route.fullPath === "/songs" ? {} : { next: route.fullPath } });
+        // What stands behind the # can be a whole song. The paste page has kept it, and it must not reach the server.
+        const next = route.fullPath.split("#")[0];
+        router.replace({ path: "/login", query: next === "/songs" ? {} : { next } });
     }
 });
 
