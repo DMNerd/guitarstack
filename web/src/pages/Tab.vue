@@ -22,6 +22,7 @@ import { getKeySignature } from "../util.ts";
 import { countIn } from "../count-in.ts";
 import { setupSelection } from "../selection.ts";
 import PartSwitch from "../components/PartSwitch.vue";
+import { loadYouTube } from "../youtube-player.ts";
 
 const alphaTab = await import("@coderline/alphatab");
 const { ScrollMode, StaveProfile } = alphaTab;
@@ -1443,30 +1444,11 @@ export default defineComponent({
 
             this.$refs.youtube.innerHTML = "";
 
-            const isScriptLoaded = typeof YT !== "undefined";
-            console.log("isScriptLoaded:", isScriptLoaded);
-
             // Create playerElement inside this.$refs.youtube
             const playerElement = document.createElement("div");
             this.$refs.youtube.appendChild(playerElement);
 
-            if (!isScriptLoaded) {
-                const tag = document.createElement("script");
-                tag.src = "https://www.youtube.com/player_api";
-                const firstScriptTag = document.getElementsByTagName("script")[0];
-                firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
-                console.log("Loading YouTube API");
-
-                const youtubeApiReady = Promise.withResolvers();
-                window.onYouTubePlayerAPIReady = youtubeApiReady.resolve;
-                await youtubeApiReady.promise;
-                console.log("YouTube API ready");
-
-                // Now Youtube Script is loaded
-                // The YT object is now available globally, even if vue route changed. Be careful.
-            } else {
-                console.log("YouTube API already loaded");
-            }
+            const YT = await loadYouTube();
 
             const youtubePlayerReady = Promise.withResolvers();
             let currentTimeInterval = 0;

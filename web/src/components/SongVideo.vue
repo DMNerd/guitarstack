@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from "vue";
+import { nextTick, onMounted, ref, watch } from "vue";
 import { youtubeSearch, youtubeURL } from "../../../shared/youtube.ts";
 import { api, message } from "../api.ts";
+import { loadYouTube } from "../youtube-player.ts";
 
 // The video that goes with a song. It stays in view while the song scrolls.
 const props = defineProps<{ songId: string; youtube?: string; hasTab: boolean; title: string; artist: string }>();
-const emit = defineEmits<{ change: [youtube?: string]; close: [] }>();
+const emit = defineEmits<{ change: [youtube?: string]; close: []; play: []; pause: [] }>();
 
 const editing = ref(!props.youtube);
 const link = ref("");
@@ -53,6 +54,35 @@ function remove() {
     }
 }
 
+// Tells the song when the video starts and stops, so that it can scroll along
+const frame = ref<HTMLIFrameElement>();
+const origin = encodeURIComponent(location.origin);
+
+watch(frame, async (el) => {
+    if (!el) {
+        return;
+    }
+    // Without this script the video still plays, only the scrolling is left to the reader
+    const YT = await loadYouTube().catch(() => null);
+    if (!YT || frame.value !== el) {
+        return;
+    }
+    let playing = false;
+    new YT.Player(el, {
+        events: {
+            onStateChange({ data }: { data: number }) {
+                const { PLAYING, PAUSED, ENDED } = YT.PlayerState;
+                // Loading more of the video in between changes nothing
+                if (frame.value !== el || ![PLAYING, PAUSED, ENDED].includes(data) || playing === (data === PLAYING)) {
+                    return;
+                }
+                playing = !playing;
+                playing ? emit("play") : emit("pause");
+            },
+        },
+    });
+}, { immediate: true });
+
 onMounted(() => input.value?.focus());
 </script>
 
@@ -84,9 +114,11 @@ onMounted(() => input.value?.focus());
         <template v-else-if="youtube">
             <div class="player">
                 <iframe
-                    :src="`https://www.youtube-nocookie.com/embed/${youtube}?autoplay=1&playsinline=1`"
+                    :key="youtube"
+                    ref="frame"
+                    :src="`https://www.youtube-nocookie.com/embed/${youtube}?playsinline=1&enablejsapi=1&origin=${origin}`"
                     title="YouTube video"
-                    allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                    allow="encrypted-media; fullscreen; picture-in-picture"
                     referrerpolicy="strict-origin-when-cross-origin"
                     allowfullscreen
                 ></iframe>
