@@ -23,10 +23,20 @@ onMounted(async () => {
         if (options.value!.password && !options.value!.sso && !await ask("/api/is-finish-setup")) {
             router.replace("/register");
         }
+        if (options.value!.sso && !options.value!.password && !route.query.error && !("out" in route.query) && !justTried()) {
+            await singleSignOn();
+        }
     } catch {
         error.value = "Guitarstack can't be reached. Reload the page to try again.";
     }
 });
+
+/** True when the last automatic login was moments ago, so a login that doesn't stick can't go round in circles. */
+function justTried() {
+    const last = Number(sessionStorage.getItem("autoLogin"));
+    sessionStorage.setItem("autoLogin", String(Date.now()));
+    return Date.now() - last < 10_000;
+}
 
 async function singleSignOn() {
     busy.value = true;
@@ -42,7 +52,8 @@ async function singleSignOn() {
         if (!url) {
             throw new Error(`${options.value!.sso} can't be reached. Try again in a moment.`);
         }
-        location.href = url;
+        // The back button skips this page
+        location.replace(url);
     } catch (e) {
         error.value = message(e);
         busy.value = false;
@@ -66,7 +77,8 @@ async function submit() {
     <main class="login">
         <h1>Guitarstack</h1>
         <p v-if="error" role="alert">{{ error }}</p>
-        <button v-if="options?.sso" type="button" class="btn btn-primary w-100" :disabled="busy" @click="singleSignOn">Log in with {{ options.sso }}</button>
+        <p v-if="options?.sso && !options.password && busy" role="status">Opening {{ options.sso }}…</p>
+        <button v-else-if="options?.sso" type="button" class="btn btn-primary w-100" :disabled="busy" @click="singleSignOn">Log in with {{ options.sso }}</button>
         <form v-if="options?.password" @submit.prevent="submit">
             <div>
                 <label for="email">Email</label>

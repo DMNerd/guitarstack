@@ -22,7 +22,7 @@ onMounted(async () => {
 
 async function logOut() {
     await authClient.signOut();
-    router.push("/login");
+    router.push("/login?out");
 }
 </script>
 
@@ -35,7 +35,7 @@ async function logOut() {
                 <div class="account">
                     <router-link to="/settings">Settings</router-link>
                     <button v-if="loggedIn" type="button" @click="logOut">Log out</button>
-                    <router-link v-else-if="loggedIn === false" to="/login">Log in</router-link>
+                    <router-link v-else-if="loggedIn === false" :to="{ path: '/login', query: { next: route.fullPath } }">Log in</router-link>
                 </div>
             </div>
             <div class="strings" aria-hidden="true"><i v-for="n in 6" :key="n"></i></div>

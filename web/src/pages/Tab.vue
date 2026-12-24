@@ -464,7 +464,7 @@ export default defineComponent({
                 await checkFetch(res);
             } catch (e) {
                 if (e.message === "Not logged in") {
-                    this.$router.push("/login");
+                    this.$router.push({ path: "/login", query: { next: this.$route.fullPath } });
                     return;
                 } else {
                     throw e;
