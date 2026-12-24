@@ -6,6 +6,7 @@ import { pastedToChordPro, readPasted } from "../../../shared/paste.ts";
 import { api, message, songURL } from "../api.ts";
 import { getSetting } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
+import { copiedText } from "../copied.ts";
 
 const router = useRouter();
 const german = getSetting().germanNotes;
@@ -39,6 +40,15 @@ const song = computed(() => ({ ...read.value, title: title.value.trim(), artist:
 const chordPro = computed(() => pastedToChordPro(song.value));
 const parts = computed(() => songParts(chordPro.value));
 
+/** Songs from Word and the like: puts the chords where they stood. */
+function paste(event: ClipboardEvent) {
+    const text = event.clipboardData && copiedText(event.clipboardData), el = event.target as HTMLTextAreaElement;
+    if (text && text !== event.clipboardData!.getData("text/plain")) {
+        event.preventDefault();
+        input.value = el.value.slice(0, el.selectionStart) + text + el.value.slice(el.selectionEnd);
+    }
+}
+
 async function save() {
     if (!read.value.text || !song.value.title) {
         error.value = read.value.text ? "Give the song a title." : "Paste the chords or the tab first.";
@@ -64,7 +74,8 @@ async function save() {
             <div class="fields">
                 <div>
                     <label for="paste">Chords or tab, as text</label>
-                    <textarea id="paste" v-model="input" class="form-control" rows="16" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="paste-help"></textarea>
+                    <textarea id="paste" v-model="input" class="form-control" rows="16" @paste="paste" spellcheck="false" autocapitalize="off" autocomplete="off"
+                        aria-describedby="paste-help"></textarea>
                     <p id="paste-help" class="quiet">Copy the song from its page, together with the title if you can. Chords stay above the words they stand on.</p>
                 </div>
                 <div>

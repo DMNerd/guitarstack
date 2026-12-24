@@ -262,6 +262,7 @@ onBeforeUnmount(() => {
             <p>Chords and tabs you save, paste or upload show up here, ready to play.</p>
             <div class="actions">
                 <router-link class="btn btn-primary" to="/find">Find a song</router-link>
+                <router-link class="btn btn-secondary" to="/songs/write">Write a song</router-link>
                 <router-link class="btn btn-secondary" to="/songs/new">Paste a song</router-link>
                 <router-link class="btn btn-secondary" to="/new-tab">Upload tabs</router-link>
             </div>
@@ -276,6 +277,7 @@ onBeforeUnmount(() => {
                         <input id="song-search" v-model="query" type="search" class="form-control" autocomplete="off">
                     </div>
                     <div class="add">
+                        <router-link class="btn btn-secondary" to="/songs/write">Write a song</router-link>
                         <router-link class="btn btn-secondary" to="/songs/new">Paste a song</router-link>
                         <router-link class="btn btn-secondary" to="/new-tab">Upload tabs</router-link>
                     </div>
@@ -416,37 +418,6 @@ onBeforeUnmount(() => {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-}
-
-.views {
-    display: flex;
-    border: 1px solid var(--edge);
-    border-radius: 6px;
-    overflow: hidden;
-
-    button {
-        flex: 1;
-        min-height: 44px;
-        padding: 0 8px;
-        border: 0;
-        background: none;
-        color: var(--text);
-        font-weight: 500;
-        white-space: nowrap;
-
-        &:hover {
-            background: var(--panel);
-        }
-
-        &:focus-visible {
-            outline-offset: -3px;
-        }
-
-        &[aria-pressed="true"] {
-            background: var(--text);
-            color: var(--bg);
-        }
-    }
 }
 
 .songs {

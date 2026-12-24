@@ -28,6 +28,7 @@ const routes: RouteRecordRaw[] = [
                     { path: "/find", component: Find, meta: { key: "find", title: "Find" } },
                     { path: "/songs", component: Songs, meta: { key: "songs", title: "Songs" } },
                     { path: "/songs/new", component: SongNew, meta: { title: "Paste a song" } },
+                    { path: "/songs/write", component: SongEdit, meta: { title: "Write a song" } },
                     { path: "/songs/:id", component: Songs, meta: { key: "songs", title: "Songs" } },
                     { path: "/songs/:id/edit", component: SongEdit, meta: { title: "Edit the song" } },
                     { path: "/tabs", redirect: "/songs" },
