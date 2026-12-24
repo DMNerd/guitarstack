@@ -20,6 +20,8 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { isLoggedIn } from "../auth-client.js";
 import { getKeySignature } from "../util.ts";
 import { countIn } from "../count-in.ts";
+import { neighbours } from "../api.ts";
+import { fretboardURL, trackFretboard } from "../../../shared/fretboard.ts";
 import { setupSelection } from "../selection.ts";
 import PartSwitch from "../components/PartSwitch.vue";
 
@@ -61,6 +63,7 @@ export default defineComponent({
             showAudioList: false,
             tab: {},
             songId: undefined,
+            tuningVisualizer: null,
             playing: false,
             enableCountIn: false,
             enableMetronome: false,
@@ -119,6 +122,11 @@ export default defineComponent({
         };
     },
     computed: {
+        /** The strings and capo of the selected track in Tuning Visualizer. Empty for drums and keys. */
+        fretboardLink() {
+            const track = this.tracks[this.selectedTrack];
+            return this.tuningVisualizer && track ? fretboardURL(this.tuningVisualizer, track.fretboard) : "";
+        },
         scoreTheme() {
             const color = this.setting.scoreColor;
             return color === "light" || color === "dark" ? color : document.documentElement.dataset.bsTheme;
@@ -367,6 +375,9 @@ export default defineComponent({
     // Mounted
     async mounted() {
         this.isLoggedIn = await isLoggedIn();
+        if (this.isLoggedIn) {
+            neighbours().then((n) => this.tuningVisualizer = n.tuningVisualizer, () => {});
+        }
         this.setting = getSetting();
         this.toolbarHidden = this.setting.toolbarAutoHide;
         this.tabID = this.$route.params.id;
@@ -1001,6 +1012,7 @@ export default defineComponent({
                             id: track.index,
                             name,
                             program: track.playbackInfo.program,
+                            fretboard: trackFretboard(track),
                         });
                     });
 
@@ -1817,6 +1829,7 @@ export default defineComponent({
                 {{ tab.artist }}
             </p>
             <PartSwitch :song-id="songId" :tab-id="tabID" now="tab" />
+            <a v-if="fretboardLink" class="btn btn-secondary fretboard" :href="fretboardLink" target="_blank" rel="noopener">Show on fretboard</a>
             <p v-if="tab.source" class="made">Made from a text tab. The timing is worked out from the spacing, so check it by ear.</p>
         </div>
         <div class="key-signature" v-if="keySignature && setting.showKeySignature">
@@ -1983,6 +1996,10 @@ $youtube-height: 200px;
 
     a {
         margin-left: 12px;
+    }
+
+    .fretboard {
+        margin: 14px 0 0;
     }
 }
 

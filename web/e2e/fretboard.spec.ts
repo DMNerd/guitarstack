@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { login, waitForDemoTab } from "./helpers.ts";
+import { login, openTab, waitForDemoTab } from "./helpers.ts";
 
 const board = "https://fretboard.test";
 
@@ -66,5 +66,41 @@ test.describe("links to Tuning Visualizer", () => {
         await expect(page.locator("#song-key")).toBeVisible();
         await expect(showLink(page)).toHaveCount(0);
         await expect(page.getByText("Chords in this song")).toHaveCount(0);
+    });
+
+    test("a tab links the strings of the selected track, but not for drums", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await use(page, board);
+        await openTab(page, "synth");
+
+        const pick = async (name: string) => {
+            await page.click(".track-selector .button");
+            await page.locator(".track-list .name", { hasText: name }).click();
+        };
+        await pick("Rhythm guitar");
+        await expect(showLink(page)).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.E`);
+        await pick("Bass");
+        await expect(showLink(page)).toHaveAttribute("href", `${board}/?v=1&str=4&tn=G.D.A.E`);
+        await pick("Drums");
+        await expect(showLink(page)).toHaveCount(0);
+        await pick("Melody guitar");
+        await expect(showLink(page)).toBeVisible();
+    });
+
+    test("a tab has no link without an address or a login", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await use(page, board);
+        await openTab(page, "synth");
+        await expect(page.locator(".track-selector .button")).not.toHaveText("Loading...");
+        await expect(showLink(page)).toHaveCount(0);
+
+        await login(page);
+        await use(page, null);
+        const options = page.waitForResponse("**/api/find/options");
+        await openTab(page, "synth");
+        await options;
+        await expect(page.locator(".track-selector .button")).not.toHaveText("Loading...");
+        await expect(showLink(page)).toHaveCount(0);
     });
 });
