@@ -22,6 +22,8 @@ docker compose -f compose.no-freetar.yaml up -d
 
 Open http://localhost:8080 and create your account. The first account is the only one that can register.
 
+Prefer the original apps side by side? The [`separate-apps`](https://github.com/DMNerd/guitarstack/tree/separate-apps) branch runs Freetar, Dissonance and It's MyTabs as they are.
+
 ## Optional parts
 
 Both are strongly recommended, and Guitarstack works without them.
