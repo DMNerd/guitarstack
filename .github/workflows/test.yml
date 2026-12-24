@@ -1,23 +1,41 @@
 name: Test
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_call:
+    push:
+        branches: [main, single-app]
+    pull_request:
+    workflow_call:
 
 permissions:
-  contents: read
+    contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npm test
-      - run: docker compose config --quiet
-      - run: docker build -t gateway gateway
-      - run: docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges gateway caddy validate --config /etc/caddy/Caddyfile
+    check:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v6
+            - uses: denoland/setup-deno@v2
+              with: { deno-version: 2.9.5 }
+            - run: deno task check
+            - run: deno task test
+
+    browser:
+        strategy:
+            fail-fast: false
+            matrix:
+                part: [1, 2, 3]
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v6
+            - uses: denoland/setup-deno@v2
+              with: { deno-version: 2.9.5 }
+            - run: cd web && deno install && deno run -A npm:playwright@1.66.0 install --with-deps chromium
+            - run: deno task e2e --shard=${{ matrix.part }}/3
+
+    image:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v6
+            - run: cp .env.example .env && docker compose config --quiet
+            - run: docker compose build guitarstack
+            - run: docker compose up --wait guitarstack

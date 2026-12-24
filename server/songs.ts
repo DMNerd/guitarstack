@@ -1,0 +1,127 @@
+// The chord songbook: one ChordPro file per song in data/songs. The files are the only copy,
+// so a folder of .cho files from another songbook can be dropped in.
+import * as fs from "@std/fs";
+import * as path from "@std/path";
+import sanitize from "sanitize-filename";
+import { parseChordPro, songKey } from "../shared/chordpro.ts";
+import { checkFilename, dataDir } from "./util.ts";
+
+export const songDir = path.join(dataDir, "songs");
+const deletedDir = path.join(songDir, "deleted");
+await fs.ensureDir(songDir);
+
+export interface SongInfo {
+    id: string;
+    title: string;
+    artist: string;
+    key: string;
+    source: string;
+    changedAt: string;
+}
+
+const MAX = 1024 * 1024;
+
+function fileOf(id: string): string {
+    checkFilename(id);
+    if (id.includes("\0")) {
+        throw new Error("Invalid filename");
+    }
+    return path.join(songDir, id + ".cho");
+}
+
+function toInfo(id: string, content: string, changed: Date | null): SongInfo {
+    const sheet = parseChordPro(content);
+    return { id, title: sheet.title || id, artist: sheet.artist, key: songKey(sheet), source: sheet.source, changedAt: (changed ?? new Date(0)).toISOString() };
+}
+
+// Parsed files by name, valid as long as the file has not changed
+const known = new Map<string, { stamp: string; info: SongInfo }>();
+
+export async function listSongs(): Promise<SongInfo[]> {
+    const songs: SongInfo[] = [];
+    for await (const entry of Deno.readDir(songDir)) {
+        if (!entry.isFile || !entry.name.endsWith(".cho") || entry.name.startsWith(".")) {
+            continue;
+        }
+        const id = entry.name.slice(0, -4), file = path.join(songDir, entry.name);
+        try {
+            const stat = await Deno.stat(file), stamp = `${stat.mtime?.getTime()} ${stat.size}`;
+            let hit = known.get(id);
+            if (hit?.stamp !== stamp) {
+                hit = { stamp, info: toInfo(id, await Deno.readTextFile(file), stat.mtime) };
+                known.set(id, hit);
+            }
+            songs.push(hit.info);
+        } catch (e) {
+            console.error(`Skipping song ${entry.name}:`, e);
+        }
+    }
+    return songs.sort((a, b) => a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist));
+}
+
+export async function getSongFile(id: string): Promise<{ song: SongInfo; content: string }> {
+    const file = fileOf(id);
+    try {
+        const content = await Deno.readTextFile(file);
+        return { song: toInfo(id, content, (await Deno.stat(file)).mtime), content };
+    } catch (e) {
+        if (e instanceof Deno.errors.NotFound) {
+            throw new Error("Song not found");
+        }
+        throw e;
+    }
+}
+
+function check(content: unknown): string {
+    if (typeof content !== "string" || !content.trim()) {
+        throw new Error("The song is empty.");
+    }
+    if (content.length > MAX) {
+        throw new Error("The song is too long.");
+    }
+    if (!parseChordPro(content).title) {
+        throw new Error("The song needs a title. Add a line like {title: My song} at the top.");
+    }
+    return content.replace(/\r\n?/g, "\n").trimEnd() + "\n";
+}
+
+export async function createSong(input: unknown): Promise<string> {
+    const content = check(input), sheet = parseChordPro(content);
+    // 80 characters keep the name under the 255 bytes a file name may have, in any script
+    const base = sanitize([sheet.artist, sheet.title].filter(Boolean).join(" - ")).replace(/^\.+/, "").replaceAll("..", ".").slice(0, 80).trim() || "Song";
+    for (let n = 1;; n++) {
+        const id = n === 1 ? base : `${base} (${n})`;
+        try {
+            await Deno.writeTextFile(fileOf(id), content, { createNew: true });
+            return id;
+        } catch (e) {
+            if (!(e instanceof Deno.errors.AlreadyExists)) {
+                throw e;
+            }
+        }
+    }
+}
+
+export async function updateSong(id: string, input: unknown): Promise<void> {
+    const content = check(input), file = fileOf(id);
+    await getSongFile(id);
+    // Written next to the song and then swapped in, so a crash can't leave half a song
+    const temp = path.join(songDir, `.${crypto.randomUUID()}.tmp`);
+    await Deno.writeTextFile(temp, content);
+    await Deno.rename(temp, file);
+}
+
+/** Moves the song to songs/deleted, where it can be fetched back by hand. */
+export async function deleteSong(id: string): Promise<void> {
+    await getSongFile(id);
+    await fs.ensureDir(deletedDir);
+    await Deno.rename(fileOf(id), path.join(deletedDir, `${id}.${Date.now()}.cho`));
+}
+
+const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\(.*?\)/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Finds the entry for the same song, so chords and tab can link to each other. */
+export function sameSong<T extends { title: string; artist: string }>(song: { title: string; artist: string }, list: T[]): T | undefined {
+    const title = plain(song.title), artist = plain(song.artist);
+    return title ? list.find((x) => plain(x.title) === title && plain(x.artist) === artist) : undefined;
+}

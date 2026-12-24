@@ -1,52 +1,41 @@
 name: guitarstack
 
 services:
-  gateway:
-    image: ghcr.io/dmnerd/guitarstack-gateway:${GATEWAY_VERSION:-0.1.0}
-    restart: unless-stopped
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      FREETAR_URL: ${FREETAR_URL:-http://localhost:8083}
-    ports:
-      - "${BIND:-127.0.0.1}:${DISSONANCE_PORT:-8081}:8081"
-      - "${BIND:-127.0.0.1}:${MYTABS_PORT:-8082}:8082"
-      - "${BIND:-127.0.0.1}:${FREETAR_PORT:-8083}:8083"
-    depends_on: [dissonance, mytabs, freetar]
+    guitarstack:
+        image: ghcr.io/dmnerd/guitarstack:${GUITARSTACK_VERSION:-0.2.0}
+        build: .
+        restart: unless-stopped
+        environment:
+            TZ: ${TZ:-UTC}
+            PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+            FREETAR_URL: ${FREETAR_URL:-}
+            OIDC_ISSUER: ${OIDC_ISSUER:-}
+            OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+            OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc
+            OIDC_NAME: ${OIDC_NAME:-}
+            OIDC_ALLOWED_GROUPS: ${OIDC_ALLOWED_GROUPS:-}
+            PASSWORD_LOGIN: ${PASSWORD_LOGIN:-}
+        volumes:
+            - ${DATA_DIR:-data}:/app/data
+            - ./secrets:/run/secrets:ro
+        ports:
+            - "${BIND:-127.0.0.1}:${PORT:-8080}:47777"
 
-  dissonance:
-    image: ghcr.io/dmnerd/dissonance:${DISSONANCE_VERSION:-1.2.1-1}
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    environment:
-      TZ: ${TZ:-UTC}
-      PUBLIC_URL: ${DISSONANCE_URL:-http://localhost:8081}
-    volumes:
-      - ${SONGS_DIR:-songs}:/songs
-
-  mytabs:
-    image: ghcr.io/dmnerd/its-mytabs:${MYTABS_VERSION:-1.8.0-1}
-    restart: unless-stopped
-    environment:
-      TZ: ${TZ:-UTC}
-    volumes:
-      - ${TABS_DIR:-tabs}:/app/data
-
-  freetar:
-    image: ghcr.io/dmnerd/freetar:${FREETAR_VERSION:-0.24.0-1}
-    restart: unless-stopped
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      TZ: ${TZ:-UTC}
-      FREETAR_DISSONANCE_URL: ${DISSONANCE_URL:-http://localhost:8081}
-      FREETAR_MYTABS_URL: ${MYTABS_URL:-http://localhost:8082}
+    # Runs when COMPOSE_PROFILES contains "freetar"
+    freetar:
+        profiles: [freetar]
+        image: ghcr.io/dmnerd/freetar:${FREETAR_VERSION:-0.24.0-2}
+        build: https://github.com/DMNerd/freetar.git#single-app
+        restart: unless-stopped
+        read_only: true
+        tmpfs: [/tmp]
+        cap_drop: [ALL]
+        security_opt: ["no-new-privileges:true"]
+        environment:
+            TZ: ${TZ:-UTC}
+            FREETAR_GUITARSTACK_URL: ${PUBLIC_URL:-http://localhost:8080}
+        ports:
+            - "${BIND:-127.0.0.1}:${FREETAR_PORT:-8083}:22000"
 
 volumes:
-  songs:
-  tabs:
+    data:

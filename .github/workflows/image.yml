@@ -2,49 +2,49 @@
 name: Build image
 
 on:
-  workflow_call:
-    inputs:
-      version-prefix: { type: string, required: true }
-      image: { type: string, default: "" }
-      context: { type: string, default: "." }
+    workflow_call:
+        inputs:
+            version-prefix: { type: string, required: true }
+            image: { type: string, default: "" }
+            context: { type: string, default: "." }
 
 permissions:
-  contents: read
-  packages: write
+    contents: read
+    packages: write
 
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - { arch: amd64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
-    env:
-      IMAGE: ${{ inputs.image || github.event.repository.name }}
-      PREFIX: ${{ inputs.version-prefix }}
-      CONTEXT: ${{ inputs.context }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v6
-      - name: Build and push
-        run: |
-          ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE,,}:${GITHUB_REF_NAME#"$PREFIX"}-${{ matrix.arch }}"
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx build --provenance=false --push -t "$ref" \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" "$CONTEXT"
+    build:
+        strategy:
+            matrix:
+                include:
+                    - { arch: amd64, runner: ubuntu-24.04 }
+                    - { arch: arm64, runner: ubuntu-24.04-arm }
+        runs-on: ${{ matrix.runner }}
+        env:
+            IMAGE: ${{ inputs.image || github.event.repository.name }}
+            PREFIX: ${{ inputs.version-prefix }}
+            CONTEXT: ${{ inputs.context }}
+            GH_TOKEN: ${{ github.token }}
+        steps:
+            - uses: actions/checkout@v6
+            - name: Build and push
+              run: |
+                  ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE,,}:${GITHUB_REF_NAME#"$PREFIX"}-${{ matrix.arch }}"
+                  echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+                  docker buildx build --provenance=false --push -t "$ref" \
+                    --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+                    --label "org.opencontainers.image.revision=$GITHUB_SHA" "$CONTEXT"
 
-  publish:
-    needs: build
-    runs-on: ubuntu-24.04
-    env:
-      IMAGE: ${{ inputs.image || github.event.repository.name }}
-      PREFIX: ${{ inputs.version-prefix }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Join both builds
-        run: |
-          ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE,,}:${GITHUB_REF_NAME#"$PREFIX"}"
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools create -t "$ref" "$ref-amd64" "$ref-arm64"
+    publish:
+        needs: build
+        runs-on: ubuntu-24.04
+        env:
+            IMAGE: ${{ inputs.image || github.event.repository.name }}
+            PREFIX: ${{ inputs.version-prefix }}
+            GH_TOKEN: ${{ github.token }}
+        steps:
+            - name: Join both builds
+              run: |
+                  ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE,,}:${GITHUB_REF_NAME#"$PREFIX"}"
+                  echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+                  docker buildx imagetools create -t "$ref" "$ref-amd64" "$ref-arm64"

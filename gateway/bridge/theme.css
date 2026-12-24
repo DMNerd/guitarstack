@@ -1,7 +1,0 @@
-:root {
-  color-scheme: light dark;
-  --gs-bg: light-dark(#f4f3f0, #171614);
-  --gs-text: light-dark(#1d1c1a, #eceae5);
-  --gs-muted: light-dark(#5c5953, #a8a49b);
-  --gs-focus: light-dark(#8a5a12, #e0a848);
-}

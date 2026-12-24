@@ -1,0 +1,377 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
+import { api, message, type SongInfo, songURL } from "../api.ts";
+import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
+import ChordSheet from "../components/ChordSheet.vue";
+
+const route = useRoute(), router = useRouter();
+const german = getSetting().germanNotes;
+
+const songs = ref<SongInfo[] | null>(null);
+const listError = ref("");
+const query = ref("");
+const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
+const shown = computed(() => (songs.value ?? []).filter((s) => plain(`${s.title} ${s.artist}`).includes(plain(query.value.trim()))));
+
+const id = computed(() => String(route.params.id ?? ""));
+const content = ref("");
+const tabId = ref<string>();
+const songError = ref("");
+const sheet = computed(() => parseChordPro(content.value));
+const current = computed(() => songs.value?.find((s) => s.id === id.value));
+
+// The key is kept for each song, size and speed for all of them, on this device
+const read = (name: string, fallback: number) => Number(localStorage.getItem(name) ?? fallback) || fallback;
+const steps = ref(0);
+const size = ref(read("song-size", 20));
+const speed = ref(read("song-speed", 4));
+watch(size, (v) => localStorage.setItem("song-size", String(v)));
+watch(speed, (v) => localStorage.setItem("song-speed", String(v)));
+
+const key = computed(() => {
+    const from = songKey(sheet.value), moved = transposeChord(from, keyInterval(from, steps.value));
+    return german ? toGerman(moved) : moved;
+});
+
+function changeKey(by: number) {
+    steps.value = (steps.value + by) % 12;
+    if (steps.value) {
+        localStorage.setItem(`song-key:${id.value}`, String(steps.value));
+    } else {
+        localStorage.removeItem(`song-key:${id.value}`);
+    }
+}
+
+// ---- Scrolling
+
+const scrolling = ref(false);
+let frame = 0, last = 0, position = 0;
+
+function step(now: number) {
+    // After a pause of the browser, carry on from where the page is
+    const passed = Math.min(now - last, 1000);
+    last = now;
+    // The reader may have scrolled by hand
+    if (Math.abs(scrollY - position) > 2) {
+        position = scrollY;
+    }
+    position += passed / 1000 * speed.value * 6;
+    scrollTo({ top: position, behavior: "instant" });
+    if (Math.ceil(position + innerHeight) >= document.documentElement.scrollHeight) {
+        stop();
+    } else {
+        frame = requestAnimationFrame(step);
+    }
+}
+
+function start() {
+    scrolling.value = true;
+    last = performance.now();
+    position = scrollY;
+    frame = requestAnimationFrame(step);
+    requestWakeLock();
+}
+
+function stop() {
+    cancelAnimationFrame(frame);
+    if (scrolling.value) {
+        scrolling.value = false;
+        releaseWakeLock();
+    }
+}
+
+// ---- Loading and removing
+
+async function open() {
+    stop();
+    content.value = songError.value = "";
+    tabId.value = undefined;
+    const wanted = id.value;
+    if (!wanted) {
+        return;
+    }
+    steps.value = Number(localStorage.getItem(`song-key:${wanted}`)) || 0;
+    try {
+        const answer = await api<{ content: string; tabId?: string }>(`/song/${encodeURIComponent(wanted)}`);
+        if (id.value === wanted) {
+            content.value = answer.content;
+            tabId.value = answer.tabId;
+            scrollTo({ top: 0 });
+        }
+    } catch (e) {
+        if (id.value === wanted) {
+            songError.value = message(e);
+        }
+    }
+}
+
+async function remove() {
+    const { title } = sheet.value;
+    if (!confirm(`Delete “${title}”? The file moves to the deleted folder on the server.`)) {
+        return;
+    }
+    try {
+        await api(`/song/${encodeURIComponent(id.value)}`, undefined, "DELETE");
+        songs.value = songs.value!.filter((s) => s.id !== id.value);
+        router.push("/songs");
+    } catch (e) {
+        songError.value = message(e);
+    }
+}
+
+watch(() => sheet.value.title, (title) => document.title = `${title || "Songs"} - Guitarstack`);
+watch(id, open);
+onMounted(async () => {
+    open();
+    try {
+        songs.value = (await api<{ songs: SongInfo[] }>("/songs")).songs;
+    } catch (e) {
+        listError.value = message(e);
+    }
+});
+onBeforeUnmount(stop);
+</script>
+
+<template>
+    <main class="page">
+        <div v-if="songs?.length === 0" class="empty">
+            <h1>No songs yet</h1>
+            <p>Songs you save or paste show up here, ready to play.</p>
+            <div class="actions">
+                <router-link class="btn btn-primary" to="/">Find a song</router-link>
+                <router-link class="btn btn-secondary" to="/songs/new">Paste a song</router-link>
+            </div>
+        </div>
+
+        <div v-else class="split" :class="{ picked: id }">
+            <section class="list-side" aria-label="Your songs">
+                <div class="tools">
+                    <div>
+                        <label for="song-search">Search your songs</label>
+                        <input id="song-search" v-model="query" type="search" class="form-control" autocomplete="off">
+                    </div>
+                    <router-link class="btn btn-secondary" to="/songs/new">Paste a song</router-link>
+                </div>
+                <p v-if="listError" role="alert">{{ listError }}</p>
+                <p v-else-if="!songs" role="status" class="quiet">Loading your songs</p>
+                <p v-else-if="!shown.length" role="status" class="quiet">None of your songs match “{{ query }}”.</p>
+                <ul v-else class="rows songs">
+                    <li v-for="s in shown" :key="s.id">
+                        <router-link class="row-link" :to="songURL(s.id)" :aria-current="s.id === id ? 'true' : undefined">
+                            <span class="what"><span class="title">{{ s.title }}</span><span class="quiet">{{ s.artist }}</span></span>
+                            <span class="key">{{ german ? toGerman(s.key) : s.key }}</span>
+                        </router-link>
+                    </li>
+                </ul>
+            </section>
+
+            <article v-if="id" class="song-side">
+                <router-link class="all" to="/songs">All songs</router-link>
+                <p v-if="songError" role="alert">{{ songError }}</p>
+                <p v-else-if="!content" role="status" class="quiet">Loading {{ current?.title ?? "the song" }}</p>
+                <template v-if="content">
+                    <div class="song-head">
+                        <div>
+                            <h1>{{ sheet.title || id }}</h1>
+                            <p>
+                                {{ sheet.artist }}<template v-if="sheet.capo">{{ sheet.artist ? ", " : "" }}capo {{ sheet.capo }}</template>
+                                <router-link v-if="tabId" class="other" :to="`/tab/${tabId}`">Open the tab</router-link>
+                            </p>
+                        </div>
+                        <button v-if="!scrolling" type="button" class="btn btn-primary scroll" @click="start">Start scrolling</button>
+                    </div>
+
+                    <div class="controls">
+                        <div role="group" aria-label="Key">
+                            <span class="quiet">Key</span>
+                            <button type="button" class="btn btn-secondary" aria-label="Key down" @click="changeKey(-1)">−</button>
+                            <output>{{ key || "?" }}</output>
+                            <button type="button" class="btn btn-secondary" aria-label="Key up" @click="changeKey(1)">+</button>
+                        </div>
+                        <div role="group" aria-label="Text size">
+                            <span class="quiet">Text size</span>
+                            <button type="button" class="btn btn-secondary" aria-label="Smaller text" :disabled="size <= 14" @click="size -= 2">−</button>
+                            <output>{{ size }}</output>
+                            <button type="button" class="btn btn-secondary" aria-label="Larger text" :disabled="size >= 40" @click="size += 2">+</button>
+                        </div>
+                    </div>
+
+                    <ChordSheet :content="content" :steps="steps" :german="german" :style="{ fontSize: `${size}px` }" />
+
+                    <footer>
+                        <router-link :to="`${songURL(id)}/edit`">Edit</router-link>
+                        <button type="button" @click="remove">Delete</button>
+                        <a v-if="/^https?:/.test(sheet.source)" :href="sheet.source" target="_blank" rel="noopener">Where it came from</a>
+                    </footer>
+
+                    <div v-if="scrolling" class="scroll-bar" role="group" aria-label="Scrolling">
+                        <span class="quiet">Speed</span>
+                        <button type="button" class="btn btn-secondary" aria-label="Slower" :disabled="speed <= 1" @click="speed--">−</button>
+                        <output>{{ speed }}</output>
+                        <button type="button" class="btn btn-secondary" aria-label="Faster" :disabled="speed >= 15" @click="speed++">+</button>
+                        <button type="button" class="btn btn-primary" @click="stop">Stop</button>
+                    </div>
+                </template>
+            </article>
+            <p v-else class="song-side quiet">Pick a song to play it.</p>
+        </div>
+    </main>
+</template>
+
+<style scoped lang="scss">
+.empty {
+    max-width: 50ch;
+    padding: 40px 0;
+
+    .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 24px;
+    }
+}
+
+.tools {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 16px;
+
+    > div {
+        width: 100%;
+    }
+
+    label {
+        margin-bottom: 6px;
+        font-weight: 500;
+    }
+}
+
+.key {
+    font-family: var(--heading);
+    font-size: 1.12em;
+    font-weight: 700;
+    color: var(--chord);
+}
+
+.all {
+    display: none;
+    align-items: center;
+    min-height: 44px;
+}
+
+.other {
+    margin-left: 12px;
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 32px;
+    margin: 24px 0 28px;
+    padding: 12px 0;
+    border: solid var(--line);
+    border-width: 1px 0;
+
+    > div {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .quiet {
+        margin-right: 6px;
+    }
+}
+
+.controls .btn,
+.scroll-bar .btn-secondary {
+    width: 44px;
+    padding: 0;
+    font-size: 1.2rem;
+}
+
+output {
+    min-width: 48px;
+    text-align: center;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 24px;
+    margin-top: 48px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+
+    a,
+    button {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--chord);
+        text-decoration: underline;
+
+        &:hover {
+            color: var(--text);
+        }
+    }
+}
+
+.scroll-bar {
+    position: sticky;
+    bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: fit-content;
+    margin: 24px 0 0 auto;
+    padding: 8px 8px 8px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    background: var(--bg);
+
+    .btn-primary {
+        margin-left: 12px;
+    }
+}
+
+@media (min-width: 768px) {
+    .list-side {
+        position: sticky;
+        top: 24px;
+        display: flex;
+        flex-direction: column;
+        max-height: calc(100vh - 48px);
+    }
+
+    .songs {
+        overflow-y: auto;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .all {
+        display: inline-flex;
+    }
+
+    .scroll {
+        width: 100%;
+        min-height: 56px;
+        font-size: 1.12rem;
+    }
+
+    .scroll-bar {
+        bottom: calc(96px + env(safe-area-inset-bottom));
+    }
+}
+</style>

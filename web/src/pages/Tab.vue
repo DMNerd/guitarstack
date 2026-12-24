@@ -1,0 +1,2238 @@
+<script>
+import {
+    ActionBuffer,
+    baseURL,
+    checkFetch,
+    connectSocketIO,
+    convertAlphaTexSyncPoint,
+    findPreferredTrack,
+    generalError,
+    getInstrumentName,
+    getSetting,
+    isFirefox,
+    releaseWakeLock,
+    requestWakeLock,
+} from "../app.js";
+import { defineComponent } from "vue";
+import { BDropdown, BDropdownDivider, BDropdownItem } from "bootstrap-vue-next";
+import { notify } from "@kyvg/vue3-notification";
+import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import { isLoggedIn } from "../auth-client.js";
+import { getKeySignature } from "../util.ts";
+import { countIn } from "../count-in.ts";
+import { setupSelection } from "../selection.ts";
+import { songURL } from "../api.ts";
+
+const alphaTab = await import("@coderline/alphatab");
+const { ScrollMode, StaveProfile } = alphaTab;
+
+const speedActionBuffer = new ActionBuffer(1000);
+const syncOffsetYoutubeActionBuffer = new ActionBuffer(200);
+const syncOffsetAudioActionBuffer = new ActionBuffer(200);
+
+export default defineComponent({
+    /**
+     * @type {SocketIOClient.Socket}
+     */
+    socket: null,
+
+    /**
+     * @type {alphaTab.AlphaTabApi}
+     */
+    api: null,
+
+    audioHandler: null,
+
+    alphaTabYoutubeHandler: null,
+
+    youtubePlayer: null,
+
+    components: { FontAwesomeIcon, BDropdownDivider, BDropdownItem, BDropdown },
+    emits: ["setFixedHeader"],
+    data() {
+        return {
+            isLoggedIn: false,
+            title: "",
+            artist: "",
+            youtube: {},
+            tabID: -1,
+            tracks: [],
+            showTrackList: false,
+            showAudioList: false,
+            tab: {},
+            songId: undefined,
+            playing: false,
+            enableCountIn: false,
+            enableMetronome: false,
+            isCountingIn: false,
+            seekDownBeat: null,
+            enableBackingTrack: true,
+            isLooping: false,
+            speed: 100,
+            ready: false,
+            selectedTrack: 0,
+            soloTrackID: -1,
+            muteTrackList: {},
+            currentAudio: "synth",
+            youtubeList: [],
+            audioList: [],
+            audio: {},
+            scrollMode: ScrollMode.Continuous,
+            keySignature: "",
+            playbackRange: null,
+            savedPlaybackRange: null,
+            playbackRangeRestoreTimer: undefined,
+            selectionController: null,
+            keepAwakeContext: null,
+
+            keyEvents: (e) => {
+                // Do not handle these tagName, because the only input is sync point, it is weird when play space to test the sync point
+                // It will type a space in the input instead of playing the music
+                // element.tagName === "INPUT" || element.tagName === "TEXTAREA" || element.isContentEditable
+
+                if (e.code === "Space") {
+                    e.preventDefault();
+                    this.playPause();
+                } else if (e.code === "ArrowLeft") {
+                    e.preventDefault();
+                    this.moveToBar(-1);
+                } else if (e.code === "ArrowRight") {
+                    e.preventDefault();
+                    this.moveToBar(1);
+                } else if (e.code === "ArrowUp") {
+                    e.preventDefault();
+                    const result = this.playFromHighlightedRange();
+
+                    // Also act as the key S if not highlighted
+                    if (!result) {
+                        this.playFromFirstBarContainingNotes(-2);
+                    }
+                } else if (e.code === "KeyS") {
+                    e.preventDefault();
+                    this.playFromFirstBarContainingNotes(-2);
+                }
+            },
+            setting: {},
+            simpleSyncSecond: -1,
+            toolbarAutoHide: false,
+            isInitializingAudio: false, // Flag to prevent sync point clearing during audio init
+        };
+    },
+    computed: {
+        scoreTheme() {
+            const color = this.setting.scoreColor;
+            return color === "light" || color === "dark" ? color : document.documentElement.dataset.bsTheme;
+        },
+        animatedCursor() {
+            return this.setting.cursor === "animated" || this.setting.scrollMode === ScrollMode.Smooth;
+        },
+
+        syncMethod() {
+            if (this.currentAudio.startsWith("youtube-")) {
+                return this.youtube.syncMethod;
+            } else if (this.currentAudio.startsWith("audio-")) {
+                return this.audio.syncMethod;
+            } else {
+                return undefined;
+            }
+        },
+    },
+
+    watch: {
+        async simpleSyncSecond(newVal, oldVal) {
+            if (!this.api) {
+                return;
+            }
+
+            // Skip if we're in the middle of initializing audio to prevent clearing sync points
+            if (this.isInitializingAudio) {
+                console.log("Skipping simpleSyncSecond watcher during audio initialization");
+                return;
+            }
+
+            let obj;
+
+            if (this.currentAudio.startsWith("youtube-")) {
+                if (!this.youtube) {
+                    return;
+                }
+                obj = this.youtube;
+            } else if (this.currentAudio.startsWith("audio-")) {
+                if (!this.audio) {
+                    return;
+                }
+                obj = this.audio;
+            }
+
+            this.pause();
+
+            obj.simpleSync = this.simpleSyncSecond * 1000;
+
+            // Bug? If change to EnabledExternalMedia, andthis.api.updateSettings(), this sync point can not be applied correctly.
+            // So it must change to EnabledSynthesizer first, then change to EnabledExternalMedia
+            this.api.settings.player.playerMode = alphaTab.PlayerMode.EnabledSynthesizer;
+            this.api.updateSettings();
+
+            this.simpleSync(obj.simpleSync);
+
+            // Restore
+            this.api.settings.player.playerMode = alphaTab.PlayerMode.EnabledExternalMedia;
+            this.api.updateSettings();
+
+            // Save
+            if (this.currentAudio.startsWith("youtube-")) {
+                this.api.player.output.handler = this.alphaTabYoutubeHandler;
+                syncOffsetYoutubeActionBuffer.run(() => {
+                    if (oldVal !== -1) {
+                        this.saveYoutube();
+                    }
+                });
+            } else {
+                this.api.player.output.handler = this.audioHandler;
+                syncOffsetAudioActionBuffer.run(() => {
+                    if (oldVal !== -1) {
+                        this.saveAudio();
+                    }
+                });
+            }
+        },
+
+        "youtube.simpleSync"() {
+            if (!this.api || !this.youtube) {
+                return;
+            }
+            this.simpleSyncSecond = parseFloat((this.youtube.simpleSync / 1000).toFixed(2));
+        },
+
+        "audio.simpleSync"() {
+            if (!this.api || !this.audio) {
+                return;
+            }
+            this.simpleSyncSecond = parseFloat((this.audio.simpleSync / 1000).toFixed(2));
+        },
+
+        playing() {
+            if (!this.api) {
+                return;
+            }
+
+            if (this.playing) {
+                // Keep the endpoint open for keyboard play (no pointerdown)
+                this.keepAudioDeviceAwake();
+
+                this.api.settings.player.scrollMode = this.scrollMode;
+                this.api.updateSettings();
+
+                // alphaTab only supports count-in natively for the synthesizer player.
+                // For external audio sources, play a custom Web Audio count-in first.
+                if (this.enableCountIn && this.needsCustomCountIn()) {
+                    this.startExternalCountIn();
+                } else {
+                    this.api.play();
+                }
+
+                requestWakeLock();
+            } else {
+                countIn.cancel();
+                this.isCountingIn = false;
+                this.api.pause();
+                releaseWakeLock();
+            }
+
+            // Hide the cursor when playing
+            if (this.setting.cursor === "invisible" || this.setting.cursor === "bar") {
+                const cursor = document.querySelector(".at-cursor-beat");
+                if (cursor) {
+                    if (this.playing) {
+                        console.log("Hide cursor");
+                        cursor.classList.add("invisible");
+                    } else {
+                        console.log("Show cursor");
+                        cursor.classList.remove("invisible");
+                    }
+                }
+            }
+
+            // Show the bar cursor if enabled
+            if (this.setting.cursor === "bar") {
+                const barCursor = document.querySelector(".at-cursor-bar");
+                if (barCursor) {
+                    barCursor.classList.add("enable");
+                }
+            }
+        },
+
+        enableCountIn() {
+            if (!this.api) {
+                return;
+            }
+            this.applyCountInVolume();
+            this.setConfig("enableCountIn", this.enableCountIn);
+        },
+
+        enableMetronome() {
+            if (!this.api) {
+                return;
+            }
+            if (this.enableMetronome) {
+                this.api.metronomeVolume = 1;
+            } else {
+                this.api.metronomeVolume = 0;
+            }
+            this.setConfig("enableMetronome", this.enableMetronome);
+        },
+
+        isLooping() {
+            if (!this.api) {
+                return;
+            }
+            this.api.isLooping = this.isLooping;
+            this.setConfig("isLooping", this.isLooping);
+        },
+
+        speed(newVal) {
+            if (!this.api) {
+                return;
+            }
+            console.log("Speed changed to:", newVal);
+
+            let speed = newVal;
+
+            if (typeof speed !== "number" || isNaN(speed)) {
+                speed = 100;
+            } else if (speed < 20) {
+                speed = 20;
+            } else if (speed > 1000) {
+                speed = 1000;
+            }
+
+            // Rate limit the speed change action
+            speedActionBuffer.run(() => {
+                this.api.playbackSpeed = parseFloat((speed / 100).toFixed(2));
+                this.setConfig("speed", speed);
+            });
+        },
+
+        // Switch Audio Source
+        async currentAudio() {
+            console.log("Switching audio to:", this.currentAudio);
+
+            if (!this.api) {
+                return;
+            }
+
+            // alphaTab's native count-in only works on the synthesizer player, so reset
+            // its volume here to avoid a silent count-in running on external media.
+            this.applyCountInVolume();
+
+            // Save the playback range before switching audio source.
+            const range = this.api.playbackRange;
+            if (range) {
+                this.savedPlaybackRange = { startTick: range.startTick, endTick: range.endTick };
+            }
+
+            this.api.player.masterVolume = 1;
+
+            if (this.currentAudio === "synth") {
+                await this.initSynth();
+            } else if (this.currentAudio === "backingTrack") {
+                this.api.settings.player.playerMode = alphaTab.PlayerMode.EnabledBackingTrack;
+                this.api.updateSettings();
+                this.pause();
+            } else if (this.currentAudio.startsWith("youtube-")) {
+                const videoID = this.currentAudio.substring(8);
+                await this.initYoutube(videoID);
+            } else if (this.currentAudio.startsWith("audio-")) {
+                const filename = this.currentAudio.substring(6);
+                await this.initAudio(filename);
+            } else if (this.currentAudio === "none") {
+                // Workaround: alphaTab.PlayerMode.Disabled is not working, so just mute the volume
+                this.api.player.masterVolume = 0;
+                this.pause();
+            } else {
+                // Unknown audio source, fallback to synth
+                await this.initSynth();
+                notify({
+                    type: "error",
+                    title: "Error",
+                    text: "Unknown audio source, fallback to synth.",
+                });
+                return;
+            }
+
+            this.setConfig("audio", this.currentAudio);
+        },
+    },
+
+    // Mounted
+    async mounted() {
+        this.isLoggedIn = await isLoggedIn();
+        this.setting = getSetting();
+        this.toolbarHidden = this.setting.toolbarAutoHide;
+        this.tabID = this.$route.params.id;
+        const urlParams = new URLSearchParams(window.location.search);
+
+        try {
+            // Override trackID if provided in URL
+            const trackParam = urlParams.get("track");
+            if (trackParam) {
+                const id = parseInt(trackParam);
+                if (!isNaN(id)) {
+                    this.setConfig("trackID", id);
+                }
+            }
+
+            // Override audio source if provided in URL
+            const audioParam = urlParams.get("audio");
+            if (audioParam) {
+                this.setConfig("audio", audioParam);
+            }
+
+            const trackID = this.getConfig("trackID", -1);
+
+            // Load the AlphaTab
+            await this.load(trackID);
+
+            window.addEventListener("keydown", this.keyEvents);
+
+            // Warm up the audio device on first interaction
+            window.addEventListener("pointerdown", this.keepAudioDeviceAwake, { once: true });
+
+            // Close open lists when clicking outside
+            this._onDocumentClick = (e) => {
+                try {
+                    // Track list
+                    if (this.showTrackList) {
+                        const sel = this.$refs.trackSelector;
+                        const list = this.$refs.trackList;
+                        if (!sel.contains(e.target) && !list.contains(e.target)) {
+                            this.showTrackList = false;
+                        }
+                    }
+
+                    // Audio list
+                    if (this.showAudioList) {
+                        const sel = this.$refs.audioSelector;
+                        const list = this.$refs.audioList;
+                        if (!sel.contains(e.target) && !list.contains(e.target)) {
+                            this.showAudioList = false;
+                        }
+                    }
+                } catch (err) {
+                    console.error(err);
+                }
+            };
+            window.addEventListener("click", this._onDocumentClick);
+        } catch (e) {
+            notify({
+                type: "error",
+                title: "Error",
+                text: e.message,
+            });
+        }
+
+        await this.initSocketIO();
+
+        console.log("Mounted");
+    },
+    beforeUnmount() {
+        console.log("Before unmount");
+        this.destroyContainer();
+        window.removeEventListener("keydown", this.keyEvents);
+        window.removeEventListener("pointerdown", this.keepAudioDeviceAwake);
+        this.closeKeepAwakeContext();
+
+        if (this._onDocumentClick) {
+            window.removeEventListener("click", this._onDocumentClick);
+            this._onDocumentClick = undefined;
+        }
+
+        this.socket.disconnect();
+    },
+    methods: {
+        songURL,
+        async load(trackID) {
+            if (this.api) {
+                this.destroyContainer();
+            }
+
+            const res = await fetch(baseURL + `/api/tab/${this.tabID}`, {
+                credentials: "include",
+            });
+
+            try {
+                await checkFetch(res);
+            } catch (e) {
+                if (e.message === "Not logged in") {
+                    this.$router.push("/login");
+                    return;
+                } else {
+                    throw e;
+                }
+            }
+
+            const data = await res.json();
+            if (data.tab) {
+                this.tab = data.tab;
+                this.youtubeList = data.youtubeList;
+                this.audioList = data.audioList;
+                this.songId = data.songId;
+                document.title = `${data.tab.title} - Guitarstack`;
+            }
+
+            const tempToken = await this.getTempToken();
+
+            // Requested trackID may be invalid, so we need to get the actual trackID used
+            trackID = await this.initContainer(tempToken, trackID);
+
+            this.setConfig("trackID", trackID);
+        },
+
+        countIn() {
+            this.enableCountIn = !this.enableCountIn;
+        },
+
+        metronome() {
+            this.enableMetronome = !this.enableMetronome;
+        },
+
+        loop() {
+            this.isLooping = !this.isLooping;
+        },
+
+        playPause() {
+            if (!this.api || !this.ready) {
+                return;
+            }
+
+            this.playing = !this.playing;
+        },
+
+        play() {
+            if (!this.api || !this.ready) {
+                return;
+            }
+            this.playing = true;
+        },
+
+        pause() {
+            if (!this.api || !this.ready) {
+                return;
+            }
+            this.playing = false;
+        },
+
+        /**
+         * Start (or restart) playback.
+         *
+         * The `playing` watcher only reacts to state changes, so restarting while
+         * already playing (e.g. the "Restart" button) would never re-run the
+         * count-in. When count-in is enabled, stop first and count in again.
+         */
+        startPlayback() {
+            if (this.playing && this.enableCountIn) {
+                this.api.pause();
+
+                if (this.needsCustomCountIn()) {
+                    this.startExternalCountIn();
+                } else {
+                    // alphaTab runs its native count-in when play() is called from a paused state
+                    this.api.play();
+                }
+            } else {
+                this.play();
+            }
+        },
+
+        /**
+         * Play from the beginning of highlighted range
+         * Do nothing if no bar is highlighted
+         */
+        playFromHighlightedRange() {
+            if (!this.api || !this.ready) {
+                return;
+            }
+
+            const playbackRange = this.api.playbackRange;
+            if (!playbackRange) {
+                return false;
+            }
+
+            this.api.tickPosition = playbackRange.startTick;
+            this.startPlayback();
+            return true;
+        },
+
+        /**
+         * A stable identifier for a beat, used to tell a plain click on a beat
+         * from a drag-selection. Different model instances can represent the
+         * same logical beat (e.g. multiple voices), so compare bar + beat + tick.
+         * @param beat The beat from a beatMouseDown/beatMouseUp event
+         * @returns {string | null}
+         */
+        getBeatKey(beat) {
+            const modelBeat = beat ? beat.beat ?? beat : null;
+            const bar = modelBeat && modelBeat.voice ? modelBeat.voice.bar : null;
+            if (!bar) {
+                return null;
+            }
+            return `${bar.index}:${modelBeat.index}:${modelBeat.absolutePlaybackStart}`;
+        },
+
+        /**
+         * Keep the audio endpoint awake with a silent WebAudio graph.
+         * Firefox drops the device while external audio is paused (~0.5-1s to wake).
+         */
+        keepAudioDeviceAwake() {
+            if (!isFirefox()) {
+                return;
+            }
+
+            try {
+                if (!this.keepAwakeContext) {
+                    // eslint-disable-next-line no-undef
+                    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                    if (!AudioContextClass) {
+                        return;
+                    }
+
+                    const context = new AudioContextClass();
+                    const oscillator = context.createOscillator();
+                    const gain = context.createGain();
+                    gain.gain.value = 0.00001;
+                    oscillator.connect(gain);
+                    gain.connect(context.destination);
+                    oscillator.start();
+                    this.keepAwakeContext = context;
+                }
+
+                this.keepAwakeContext.resume?.();
+            } catch (e) {
+                console.error("Failed to keep the audio device awake", e);
+            }
+        },
+
+        closeKeepAwakeContext() {
+            try {
+                this.keepAwakeContext?.close();
+            } catch {
+                // Already closed
+            }
+            this.keepAwakeContext = null;
+        },
+
+        /**
+         * Whether the current audio source needs our custom Web Audio count-in.
+         * alphaTab only implements count-in natively for the synthesizer player,
+         * for external media the count-in is silent and playback starts instantly.
+         * @returns {boolean}
+         */
+        needsCustomCountIn() {
+            return (
+                this.currentAudio.startsWith("audio-") ||
+                this.currentAudio.startsWith("youtube-") ||
+                this.currentAudio === "backingTrack"
+            );
+        },
+
+        /**
+         * Apply the alphaTab count-in volume according to the current settings.
+         * Native count-in is only enabled on the synthesizer player, so external
+         * media doesn't trigger alphaTab's silent count-in.
+         */
+        applyCountInVolume() {
+            if (!this.api) {
+                return;
+            }
+            this.api.countInVolume = this.enableCountIn && this.currentAudio === "synth" ? 1 : 0;
+        },
+
+        /**
+         * Get the tempo and time signature at the current playback position,
+         * adjusted for the playback speed, to time the count-in beats.
+         * @returns {{ bpm: number, beats: number }}
+         */
+        getCountInInfo() {
+            const masterBars = this.api.score.masterBars;
+            const tick = this.api.tickPosition ?? 0;
+
+            let bar = masterBars[0];
+            for (const masterBar of masterBars) {
+                if (masterBar.start <= tick) {
+                    bar = masterBar;
+                } else {
+                    break;
+                }
+            }
+
+            let bpm = 120;
+            if (bar.tempoAutomations && bar.tempoAutomations.length > 0 && bar.tempoAutomations[0].value) {
+                bpm = bar.tempoAutomations[0].value;
+            }
+
+            const beats = bar.timeSignatureNumerator ?? 4;
+            const playbackSpeed = this.api.playbackSpeed ?? 1;
+            return { bpm: bpm * playbackSpeed, beats };
+        },
+
+        /**
+         * Play a count-in (one bar of metronome beats) via the Web Audio API,
+         * then start the actual playback. Used for external audio sources where
+         * alphaTab does not support count-in.
+         */
+        startExternalCountIn() {
+            countIn.cancel();
+            this.isCountingIn = true;
+
+            const { bpm, beats } = this.getCountInInfo();
+            countIn.start({
+                bpm,
+                beats,
+                onFinished: () => {
+                    this.isCountingIn = false;
+                    if (this.playing) {
+                        this.api.play();
+                    }
+                },
+            });
+        },
+
+        /**
+         * Restore the playback range that was saved before switching audio source.
+         */
+        restorePlaybackRange() {
+            if (!this.savedPlaybackRange || !this.api) {
+                return;
+            }
+            const range = this.savedPlaybackRange;
+            this.api.playbackRange = range;
+
+            clearTimeout(this.playbackRangeRestoreTimer);
+            this.playbackRangeRestoreTimer = setTimeout(() => {
+                this.savedPlaybackRange = null;
+                this.playbackRangeRestoreTimer = undefined;
+            }, 1500);
+        },
+
+        /**
+         * If a playback range is highlighted, move the cursor to its start.
+         * Switching audio sources re-creates the player / external element at
+         * position 0, which drags the cursor back to the first bar.
+         */
+        seekToHighlightedRangeStart() {
+            const range = this.api?.playbackRange;
+            if (range) {
+                this.api.tickPosition = range.startTick;
+            }
+        },
+
+        /**
+         * Play from the first bar containing notes in the current track
+         * If offset is provided, play from the first bar containing notes after the offset bar
+         */
+        playFromFirstBarContainingNotes(offset = 0) {
+            if (!this.api || !this.ready) {
+                return;
+            }
+
+            // Find the first bar containing notes in the current track
+            const track = this.api.score.tracks[this.selectedTrack];
+
+            let targetBar = null;
+
+            // Check the first staff only
+            for (let i = 0; i < track.staves[0].bars.length; i++) {
+                const bar = track.staves[0].bars[i];
+
+                // See if bar contains any notes by scanning voices -> beats -> notes
+                let hasNotes = false;
+                if (bar && bar.voices) {
+                    for (const voice of bar.voices) {
+                        if (!voice || !voice.beats) continue;
+                        for (const beat of voice.beats) {
+                            if (beat && beat.notes && beat.notes.length > 0) {
+                                hasNotes = true;
+                                break;
+                            }
+                        }
+                        if (hasNotes) break;
+                    }
+                }
+
+                // Apply offset
+                if (hasNotes) {
+                    const bars = track.staves[0].bars;
+                    // clamp target index between 0 and last bar index
+                    const targetIndex = Math.max(0, Math.min(i + offset, bars.length - 1));
+                    targetBar = bars[targetIndex];
+                    break;
+                }
+            }
+
+            if (targetBar) {
+                const firstBeat = targetBar.voices[0].beats[0];
+                api.tickPosition = firstBeat.absoluteDisplayStart;
+            }
+
+            this.startPlayback();
+        },
+
+        getFileURL(tempToken) {
+            return baseURL + `/api/tab/${this.tabID}/file?tempToken=${tempToken}`;
+        },
+
+        async getTempToken() {
+            const fileURL = baseURL + `/api/tab/${this.tabID}/temp-token`;
+
+            // fetch the file as array buffer
+            const response = await fetch(fileURL, {
+                credentials: "include",
+            });
+
+            if (!response.ok) {
+                throw new Error("Failed to get get temp token");
+            }
+            return (await response.json()).token;
+        },
+
+        /**
+         * @param tempToken
+         * @param trackID
+         * @returns {Promise<number>} The actual trackID used
+         */
+        initContainer(tempToken, trackID) {
+            return new Promise((resolve, reject) => {
+                if (this.api) {
+                    this.destroyContainer();
+                }
+
+                if (!(this.$refs.bassTabContainer instanceof HTMLElement)) {
+                    reject(new Error("Container element not found"));
+                }
+
+                // alphaTab draws on a canvas, so it needs the values behind the page's colours
+                const css = getComputedStyle(this.$refs.bassTabContainer);
+                const color = (name) => css.getPropertyValue(name).trim();
+                const displayResources = {
+                    tablatureFont: "bold 14px Barlow, Arial",
+                    staffLineColor: color("--string"),
+                    barSeparatorColor: color("--string"),
+                    mainGlyphColor: color("--text"),
+                    secondaryGlyphColor: color("--muted"),
+                    scoreInfoColor: color("--text"),
+                    barNumberColor: color("--muted"),
+                };
+
+                let layoutMode = undefined;
+
+                if (this.setting.scoreStyle === "horizontal-tab") {
+                    layoutMode = alphaTab.LayoutMode.Horizontal;
+                    this.$emit("setFixedHeader", true);
+                }
+
+                this.api = new alphaTab.AlphaTabApi(this.$refs.bassTabContainer, {
+                    notation: {
+                        // Hide tab rhythm when the score staff is visible (Tab + Score)
+                        rhythmMode: alphaTab.TabRhythmMode.Automatic,
+                        elements: {
+                            scoreTitle: false,
+                            scoreSubTitle: false,
+                            scoreArtist: false,
+                            scoreAlbum: false,
+                            scoreWords: false,
+                            scoreMusic: false,
+                            scoreWordsAndMusic: false,
+                            scoreCopyright: false,
+                        },
+                    },
+                    core: {
+                        file: this.getFileURL(tempToken),
+                        //tracks: [trackID],
+                        fontDirectory: "/font/",
+                        engine: "html5",
+                    },
+                    player: {
+                        enablePlayer: true,
+
+                        // Always enable, so we can navigate to any position
+                        enableCursor: true,
+                        enableAnimatedBeatCursor: this.animatedCursor,
+                        enableUserInteraction: true,
+                        soundFont: "/soundfont/sonivox.sf2",
+                        // Avoid initial scroll jump in scroll mode, which make it unable to see the title
+                        scrollMode: ScrollMode.Off,
+                        scrollOffsetY: -50,
+                        playerMode: alphaTab.PlayerMode.EnabledSynthesizer,
+                    },
+                    display: {
+                        staveProfile: this.getStaveProfile(),
+                        resources: displayResources,
+                        layoutMode,
+                        scale: this.setting.scale,
+                    },
+                });
+
+                // Exposing api to window for debugging
+                window.api = this.api;
+
+                // Custom selection handles + "click keeps the selection" behavior
+                this.selectionController = setupSelection(this.$refs.bassTabContainer, this.api);
+
+                // Used for showing/hiding the "Restart" button
+                this.api.playbackRangeChanged.on(() => {
+                    this.playbackRange = this.api.playbackRange;
+                });
+
+                // Restore the saved playback range once the new player is ready.
+                // A source switch also resets the cursor to the first bar, so
+                // put it back at the highlighted range start as well. Only do
+                // this right after a source switch (while the range is saved),
+                // and on a later tick once the re-initialized player settles.
+                this.api.playerReady.on(() => {
+                    this.restorePlaybackRange();
+                    if (this.savedPlaybackRange) {
+                        setTimeout(() => this.seekToHighlightedRangeStart(), 0);
+                    }
+                });
+
+                // Clicking on the score seeks. When already playing with count-in
+                // enabled, restart from the clicked beat with a count-in.
+                this.api.beatMouseDown.on((beat) => {
+                    this.seekDownBeat = this.getBeatKey(beat);
+                });
+                this.api.beatMouseUp.on((beat) => {
+                    const downKey = this.seekDownBeat;
+                    this.seekDownBeat = null;
+
+                    // Only a plain click (same beat down/up), not a drag-selection
+                    if (!downKey || downKey !== this.getBeatKey(beat)) {
+                        return;
+                    }
+
+                    // When a range is selected, only clicks inside it count
+                    if (this.selectionController && !this.selectionController.isWithinSelection(beat)) {
+                        return;
+                    }
+
+                    if (this.playing && this.enableCountIn) {
+                        this.startPlayback();
+                    }
+                });
+
+                // iOS 16.4+: Enable audio playback even when silent switch is ON
+                if ("audioSession" in navigator) {
+                    try {
+                        navigator.audioSession.type = "playback";
+                    } catch (error) {
+                        console.error("Failed to set navigator.audioSession.type to 'playback':", error);
+                    }
+                }
+
+                // Score Loaded
+                this.api.scoreLoaded.on(async (score) => {
+                    console.log("Score loaded");
+
+                    this.applyColors(score);
+
+                    // Track
+                    // -1: never picked; auto-select the preferred instrument track
+                    if (trackID === -1) {
+                        trackID = findPreferredTrack(score.tracks, this.setting.preferredInstrument)?.index ?? 0;
+                    }
+                    if (trackID < 0 || trackID >= score.tracks.length) {
+                        trackID = 0;
+                    }
+
+                    this.selectedTrack = trackID;
+
+                    if (this.isDrum()) {
+                        this.api.settings.display.staveProfile = StaveProfile.ScoreTab;
+                    } else {
+                        // This will break drum score
+                        this.overrideHiddenStaves(score);
+                    }
+
+                    this.api.renderTracks([this.api.score.tracks[trackID]]);
+
+                    // Always show tempo automation on the master bar
+                    if (api.score.masterBars.length > 0 && api.score.masterBars[0].tempoAutomations.length > 0) {
+                        api.score.masterBars[0].tempoAutomations[0].isVisible = true;
+                    }
+
+                    // Get key signature
+                    const firstBar = this.api.score.tracks[trackID].staves[0].bars[0];
+                    this.keySignature = getKeySignature(firstBar);
+
+                    // Set Audio source
+                    this.currentAudio = this.getConfig("audio", "synth");
+
+                    // Metronome
+                    this.enableMetronome = this.getConfig("enableMetronome", false);
+
+                    // Count in
+                    this.enableCountIn = this.getConfig("enableCountIn", false);
+
+                    // Looping
+                    this.isLooping = this.getConfig("isLooping", false);
+
+                    // Speed
+                    this.speed = 100;
+                    this.speed = this.getConfig("speed", 100);
+
+                    // Scroll Mode
+                    // Force Smooth from horizontal tab
+                    if (this.setting.scoreStyle === "horizontal-tab") {
+                        this.scrollMode = ScrollMode.Smooth;
+                    } else {
+                        this.scrollMode = this.setting.scrollMode;
+                    }
+
+                    this.tracks = [];
+
+                    // List all tracks
+                    score.tracks.forEach((track) => {
+                        let name = (track.name ?? "").trim();
+                        if (!name) {
+                            name = (track.shortName ?? "").trim();
+                        }
+                        if (!name) {
+                            name = getInstrumentName(track.playbackInfo.program);
+                        }
+                        this.tracks.push({
+                            id: track.index,
+                            name,
+                            program: track.playbackInfo.program,
+                        });
+                    });
+
+                    this.selectedTrack = trackID;
+
+                    this.enableBackingTrack = this.hasBackingTrack();
+
+                    this.ready = true;
+                    resolve(trackID);
+                });
+
+                this.api.playerFinished.on(() => {
+                    if (!this.isLooping) {
+                        this.playing = false;
+                    } else if (this.enableCountIn) {
+                        // Looping a highlighted range wraps back to its start and
+                        // keeps playing; count in again before the next iteration.
+                        const range = this.api.playbackRange;
+                        if (range) {
+                            this.api.tickPosition = range.startTick;
+                        }
+                        this.startPlayback();
+                    }
+                });
+            });
+        },
+
+        destroyContainer() {
+            this.api?.destroy();
+            this.api = undefined;
+
+            // Remove custom selection handles + restore alphaTab's default method
+            this.selectionController?.clear();
+            this.selectionController = null;
+
+            // Reset states
+            this.ready = false;
+            this.playing = false;
+            this.currentAudio = "synth";
+            this.enableMetronome = false;
+            this.enableCountIn = false;
+            this.isLooping = false;
+            this.speed = 100;
+            this.scrollMode = ScrollMode.Continuous;
+            this.soloTrackID = -1;
+            this.youtube = {};
+            this.simpleSyncSecond = -1;
+            this.muteTrackList = {};
+            this.playbackRange = null;
+            this.savedPlaybackRange = null;
+            clearTimeout(this.playbackRangeRestoreTimer);
+            this.playbackRangeRestoreTimer = undefined;
+            countIn.cancel();
+            this.isCountingIn = false;
+            this.seekDownBeat = null;
+        },
+
+        simpleSync(offset) {
+            // Apply sync points
+            const syncPoints = [
+                { "barIndex": 0, "barOccurence": 0, "barPosition": 0, "millisecondOffset": offset },
+            ];
+            this.api.score.applyFlatSyncPoints(syncPoints);
+        },
+
+        advancedSync(syncPointsText) {
+            const syncPoints = convertAlphaTexSyncPoint(syncPointsText);
+            this.api.score.applyFlatSyncPoints(syncPoints);
+            console.log("Applying advanced sync points:", syncPoints);
+        },
+
+        // Style the score with custom colors
+        applyColors(score) {
+            let stringColors = {
+                1: alphaTab.model.Color.fromJson("#bf3732"),
+                2: alphaTab.model.Color.fromJson("#fff800"),
+                3: alphaTab.model.Color.fromJson("#0080ff"),
+                4: alphaTab.model.Color.fromJson("#e07b39"),
+                5: alphaTab.model.Color.fromJson("#2A8E08"),
+                6: alphaTab.model.Color.fromJson("#A349A4"),
+            };
+
+            if (this.scoreTheme === "light") {
+                stringColors[2] = alphaTab.model.Color.fromJson("#b5a33a");
+            }
+
+            // traverse hierarchy and apply colors as desired
+            for (const track of score.tracks) {
+                for (const staff of track.staves) {
+                    console.log(this.setting.noteColor, staff.stringTuning.tunings.length);
+
+                    // Coloring 5string bass line for louis-bass-v
+                    if (this.setting.noteColor === "louis-bass-v" && staff.stringTuning.tunings.length === 5) {
+                        stringColors = {
+                            1: alphaTab.model.Color.fromJson("#b1da68"),
+                            2: alphaTab.model.Color.fromJson("#bf3732"),
+                            3: alphaTab.model.Color.fromJson("#fff800"),
+                            4: alphaTab.model.Color.fromJson("#0080ff"),
+                            5: alphaTab.model.Color.fromJson("#e07b39"),
+                        };
+                    }
+
+                    for (const bar of staff.bars) {
+                        for (const voice of bar.voices) {
+                            for (const beat of voice.beats) {
+                                if (this.setting.noteColor !== "none") {
+                                    for (const note of beat.notes) {
+                                        note.style = new alphaTab.model.NoteStyle();
+                                        note.style.colors.set(alphaTab.model.NoteSubElement.GuitarTabFretNumber, stringColors[note.string]);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+
+        /**
+         * Override hidden staves based on Style settings to fix Guitar Pro hidden tabs.
+         * ⚠️ This will break drum score
+         * - Style "tab": showTablature = true, showStandardNotation = false
+         * - Style "score": showTablature = false, showStandardNotation = true
+         * - Style "score-tab": both = true
+         */
+        overrideHiddenStaves(score) {
+            for (const track of score.tracks) {
+                for (const staff of track.staves) {
+                    // Override visibility flags based on user's Style setting
+                    if (this.setting.scoreStyle === "tab" || this.setting.scoreStyle === "horizontal-tab") {
+                        staff.showTablature = true;
+                        staff.showStandardNotation = false;
+                    } else if (this.setting.scoreStyle === "score") {
+                        staff.showTablature = false;
+                        staff.showStandardNotation = true;
+                    } else if (this.setting.scoreStyle === "score-tab") {
+                        staff.showTablature = true;
+                        staff.showStandardNotation = true;
+                    }
+                }
+            }
+        },
+
+        async initSocketIO() {
+            if (this.socket) {
+                this.socket.disconnect();
+                this.socket = null;
+            }
+            this.socket = connectSocketIO();
+
+            this.socket.on("connect", () => {
+                console.log("Connected to server");
+            });
+
+            this.socket.on("disconnect", () => {
+                console.log("Disconnected from server");
+            });
+
+            // Play
+            this.socket.on("play", () => {
+                this.play();
+            });
+
+            // Pause
+            this.socket.on("pause", () => {
+                this.pause();
+            });
+
+            // Seek
+            this.socket.on("seek", (time) => {
+                if (!this.api) {
+                    return;
+                }
+                const diff = Math.abs(this.api.timePosition - time);
+                console.log(this.api.timePosition, time, diff);
+                if (diff < 100) {
+                    return;
+                }
+                this.api.timePosition = time;
+            });
+
+            this.socket.on("no-audio", () => {
+                this.currentAudio = "none";
+            });
+        },
+
+        async audioYoutube(videoID) {
+            this.currentAudio = "youtube-" + videoID;
+            this.closeAllList();
+        },
+
+        async audioFile(filename) {
+            this.currentAudio = "audio-" + filename;
+            this.closeAllList();
+        },
+
+        async initAudio(filename) {
+            if (!this.api) {
+                return;
+            }
+
+            this.isInitializingAudio = true;
+            this.closeAllList();
+
+            const audioPlayer = this.$refs.audioPlayer;
+
+            // Init the audio handler if not exists
+            if (!this.audioHandler) {
+                this.audioHandler = {
+                    get backingTrackDuration() {
+                        const duration = audioPlayer.duration;
+                        return Number.isFinite(duration) ? duration * 1000 : 0;
+                    },
+                    get playbackRate() {
+                        return audioPlayer.playbackRate;
+                    },
+                    set playbackRate(value) {
+                        audioPlayer.playbackRate = value;
+                    },
+                    get masterVolume() {
+                        return audioPlayer.volume;
+                    },
+                    set masterVolume(value) {
+                        audioPlayer.volume = value;
+                    },
+                    seekTo(time) {
+                        audioPlayer.currentTime = time / 1000;
+                    },
+                    play() {
+                        audioPlayer.play();
+                    },
+                    pause() {
+                        audioPlayer.pause();
+                    },
+                };
+
+                let updateTimer = 0;
+                const onTimeUpdate = () => {
+                    // Synth output lacks updatePosition during source switches
+                    this.api?.player?.output?.updatePosition?.(
+                        audioPlayer.currentTime * 1000,
+                    );
+                };
+
+                audioPlayer.addEventListener("timeupdate", onTimeUpdate);
+                audioPlayer.addEventListener("seeked", onTimeUpdate);
+                audioPlayer.addEventListener("play", () => {
+                    window.clearInterval(updateTimer);
+                    this.playing = true;
+                    this.api?.play();
+                    updateTimer = window.setInterval(onTimeUpdate, 50);
+                });
+
+                // state updates
+                audioPlayer.addEventListener("pause", () => {
+                    // If the audio ended, the "pause" event will also be triggered
+                    // Ignore this, because we have "ended" event to handle it
+                    if (audioPlayer.ended) {
+                        return;
+                    }
+
+                    // Ignore the pause caused by restarting with a count-in,
+                    // otherwise it would cancel the pending count-in playback.
+                    if (this.isCountingIn) {
+                        return;
+                    }
+
+                    console.log("[audioPlayer] paused");
+                    this.playing = false;
+                    this.api.pause();
+                    window.clearInterval(updateTimer);
+                });
+                audioPlayer.addEventListener("ended", () => {
+                    console.log("[audioPlayer] ended");
+
+                    // If isLooping is true, seek to the beginning and play again
+                    // Else just pause
+                    if (this.isLooping) {
+                        audioPlayer.currentTime = 0;
+                        audioPlayer.play();
+                    } else {
+                        this.playing = false;
+                        this.api.pause();
+                        window.clearInterval(updateTimer);
+                    }
+                });
+                audioPlayer.addEventListener("volumechange", () => {
+                    this.api.masterVolume = audioPlayer.volume;
+                });
+                audioPlayer.addEventListener("ratechange", () => {
+                    this.api.playbackSpeed = audioPlayer.playbackRate;
+                });
+            }
+
+            // Bug? If change to EnabledExternalMedia, and this.api.updateSettings(), this sync point can not be applied correctly.
+            // So it must change to EnabledSynthesizer first, then change to EnabledExternalMedia
+            this.api.settings.player.playerMode = alphaTab.PlayerMode.EnabledSynthesizer;
+            this.api.updateSettings();
+
+            let found = false;
+            let syncMethod = null;
+            let syncData = null;
+
+            // Get offset from audioList
+            for (const audio of this.audioList) {
+                if (audio.filename === filename) {
+                    this.audio = audio;
+                    syncMethod = audio.syncMethod;
+                    syncData = audio.syncMethod === "advanced" ? audio.advancedSync : audio.simpleSync;
+
+                    if (audio.syncMethod === "advanced") {
+                        this.advancedSync(audio.advancedSync);
+                    } else {
+                        this.simpleSync(audio.simpleSync);
+                    }
+                    found = true;
+                    break;
+                }
+            }
+
+            // Probably provided an audio file not in the list, switch to synth
+            if (!found) {
+                this.isInitializingAudio = false;
+                notify({
+                    type: "error",
+                    title: "Error",
+                    text: "Audio file not found, fallback to synth.",
+                });
+                this.currentAudio = "synth";
+                return;
+            }
+
+            this.api.settings.player.playerMode = alphaTab.PlayerMode.EnabledExternalMedia;
+            this.api.updateSettings();
+
+            this.api.player.output.handler = this.audioHandler;
+
+            const path = baseURL + `/api/tab/${this.tabID}/audio/${encodeURIComponent(filename)}`;
+
+            audioPlayer.src = path;
+            audioPlayer.load();
+            audioPlayer.playbackRate = this.api.playbackSpeed;
+
+            // Switching in an external audio element resets it to position 0,
+            // which drags the cursor to the first bar. If a playback range is
+            // highlighted, seek the cursor back to its start once the audio is
+            // actually loaded (earlier seeks are ignored by the element).
+            audioPlayer.addEventListener("loadeddata", () => this.seekToHighlightedRangeStart(), { once: true });
+            audioPlayer.addEventListener("canplay", () => this.seekToHighlightedRangeStart(), { once: true });
+            if (audioPlayer.readyState >= 1) {
+                this.seekToHighlightedRangeStart();
+            }
+
+            this.pause();
+
+            // Re-apply sync points after pause() completes (pause triggers playing watcher which calls updateSettings)
+            await this.$nextTick();
+            if (syncMethod === "advanced") {
+                this.advancedSync(syncData);
+            } else {
+                this.simpleSync(syncData);
+            }
+
+            this.isInitializingAudio = false;
+        },
+
+        async initYoutube(videoID) {
+            this.isInitializingAudio = true;
+            this.closeAllList();
+
+            if (!this.youtubePlayer) {
+                await this.initYoutubePlayer();
+            }
+
+            // Bug? If change to EnabledExternalMedia, and this.api.updateSettings(), this sync point can not be applied correctly.
+            // So it must change to EnabledSynthesizer first, then change to EnabledExternalMedia
+            this.api.settings.player.playerMode = alphaTab.PlayerMode.EnabledSynthesizer;
+            this.api.updateSettings();
+
+            let found = false;
+            let syncMethod = null;
+            let syncData = null;
+
+            // Get offset from youtubeList
+            for (const yt of this.youtubeList) {
+                if (yt.videoID === videoID) {
+                    this.youtube = yt;
+                    syncMethod = yt.syncMethod;
+                    syncData = yt.syncMethod === "advanced" ? yt.advancedSync : yt.simpleSync;
+
+                    if (yt.syncMethod === "advanced") {
+                        this.advancedSync(yt.advancedSync);
+                    } else {
+                        this.simpleSync(yt.simpleSync);
+                    }
+                    found = true;
+                    break;
+                }
+            }
+
+            // Probably provided a video ID not in the list, switch to synth
+            if (!found) {
+                this.isInitializingAudio = false;
+                notify({
+                    type: "error",
+                    title: "Error",
+                    text: "YouTube video not found, fallback to synth.",
+                });
+                this.currentAudio = "synth";
+                return;
+            }
+
+            this.api.settings.player.playerMode = alphaTab.PlayerMode.EnabledExternalMedia;
+            this.api.updateSettings();
+
+            this.api.player.output.handler = this.alphaTabYoutubeHandler;
+            this.youtubePlayer.cueVideoById(videoID);
+            this.youtubePlayer.setPlaybackRate(this.api.playbackSpeed);
+            this.pause();
+
+            // Re-apply sync points after pause() completes (pause triggers playing watcher which calls updateSettings)
+            await this.$nextTick();
+            if (syncMethod === "advanced") {
+                this.advancedSync(syncData);
+            } else {
+                this.simpleSync(syncData);
+            }
+
+            this.isInitializingAudio = false;
+        },
+
+        async initYoutubePlayer() {
+            const ytWarning = setTimeout(() => {
+                notify({
+                    type: "warning",
+                    title: "Warning",
+                    text: "If YouTube is taking too long to load, please refresh the page.",
+                });
+            }, 5000);
+
+            this.$refs.youtube.innerHTML = "";
+
+            const isScriptLoaded = typeof YT !== "undefined";
+            console.log("isScriptLoaded:", isScriptLoaded);
+
+            // Create playerElement inside this.$refs.youtube
+            const playerElement = document.createElement("div");
+            this.$refs.youtube.appendChild(playerElement);
+
+            if (!isScriptLoaded) {
+                const tag = document.createElement("script");
+                tag.src = "https://www.youtube.com/player_api";
+                const firstScriptTag = document.getElementsByTagName("script")[0];
+                firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+                console.log("Loading YouTube API");
+
+                const youtubeApiReady = Promise.withResolvers();
+                window.onYouTubePlayerAPIReady = youtubeApiReady.resolve;
+                await youtubeApiReady.promise;
+                console.log("YouTube API ready");
+
+                // Now Youtube Script is loaded
+                // The YT object is now available globally, even if vue route changed. Be careful.
+            } else {
+                console.log("YouTube API already loaded");
+            }
+
+            const youtubePlayerReady = Promise.withResolvers();
+            let currentTimeInterval = 0;
+            const player = new YT.Player(playerElement, {
+                height: "180",
+                width: "320",
+                //videoId: videoID,
+                playerVars: { "autoplay": 0 }, // we do not want autoplay
+                events: {
+                    "onReady": (e) => {
+                        youtubePlayerReady.resolve();
+                    },
+
+                    // when the player state changes we update alphatab accordingly.
+                    "onStateChange": (e) => {
+                        //
+                        switch (e.data) {
+                            case YT.PlayerState.PLAYING:
+                                currentTimeInterval = window.setInterval(() => {
+                                    this.api?.player?.output?.updatePosition?.(player.getCurrentTime() * 1000);
+                                }, 50);
+                                this.playing = true;
+                                this.api?.play();
+                                break;
+                            case YT.PlayerState.ENDED:
+                                window.clearInterval(currentTimeInterval);
+                                this.playing = false;
+                                this.api?.stop();
+                                break;
+                            case YT.PlayerState.PAUSED:
+                                window.clearInterval(currentTimeInterval);
+                                // Ignore the pause caused by restarting with a count-in,
+                                // otherwise it would cancel the pending count-in playback.
+                                if (this.isCountingIn) {
+                                    break;
+                                }
+                                this.playing = false;
+                                this.api?.pause();
+                                break;
+                            default:
+                                break;
+                        }
+                    },
+                    "onPlaybackRateChange": (e) => {
+                        this.api.playbackSpeed = e.data;
+                    },
+                    "onError": (e) => {
+                        youtubePlayerReady.reject(e);
+                    },
+                },
+            });
+
+            await youtubePlayerReady.promise;
+            console.log("YouTube Player ready");
+
+            let initialSeek = -1;
+            const alphaTabYoutubeHandler = {
+                get backingTrackDuration() {
+                    return player.getDuration() * 1000;
+                },
+                get playbackRate() {
+                    console.log("Get playback rate:", player.getPlaybackRate());
+                    return player.getPlaybackRate();
+                },
+                set playbackRate(value) {
+                    console.log("Set playback rate:", value);
+                    player.setPlaybackRate(value);
+                },
+                get masterVolume() {
+                    return player.getVolume() / 100;
+                },
+                set masterVolume(value) {
+                    player.setVolume(value * 100);
+                },
+                seekTo(time) {
+                    if (
+                        player.getPlayerState() !== YT.PlayerState.PAUSED &&
+                        player.getPlayerState() !== YT.PlayerState.PLAYING
+                    ) {
+                        initialSeek = time / 1000;
+                    } else {
+                        player.seekTo(time / 1000);
+                    }
+                },
+                play() {
+                    player.playVideo();
+                    if (initialSeek >= 0) {
+                        player.seekTo(initialSeek);
+                        initialSeek = -1;
+                    }
+                },
+                pause() {
+                    player.pauseVideo();
+                },
+            };
+
+            this.youtubePlayer = player;
+            this.alphaTabYoutubeHandler = alphaTabYoutubeHandler;
+            clearTimeout(ytWarning);
+        },
+
+        getStaveProfile() {
+            if (this.setting.scoreStyle === "tab" || this.setting.scoreStyle === "horizontal-tab") {
+                return StaveProfile.Tab;
+            } else if (this.setting.scoreStyle === "score") {
+                return StaveProfile.Score;
+            } else if (this.setting.scoreStyle === "score-tab") {
+                return StaveProfile.ScoreTab;
+            } else {
+                return StaveProfile.Default;
+            }
+        },
+
+        async audioSynth() {
+            this.currentAudio = "synth";
+            this.closeAllList();
+        },
+
+        async initSynth() {
+            this.api.settings.player.playerMode = alphaTab.PlayerMode.EnabledSynthesizer;
+            this.api.updateSettings();
+            this.pause();
+        },
+
+        async audioBackingTrack() {
+            if (!this.hasBackingTrack()) {
+                notify({
+                    type: "error",
+                    title: "Error",
+                    text: "No backing track found in this tab.",
+                });
+                return;
+            }
+            this.currentAudio = "backingTrack";
+            this.closeAllList();
+        },
+
+        /**
+         * Check if the current track is a drum track (program 0).
+         * this.selectedTrack must be set before calling this function.
+         * @returns {boolean}
+         */
+        isDrum() {
+            if (!this.api || !this.api.score || !this.api.score.tracks) {
+                return false;
+            }
+            const track = this.api.score.tracks[this.selectedTrack];
+            return track.playbackInfo.program === 0;
+        },
+
+        /**
+         * Change the displayed track.
+         * @param trackID
+         * @returns {Promise<void>}
+         */
+        async changeTrack(trackID) {
+            const fromDrum = this.isDrum();
+            this.selectedTrack = trackID;
+            const isDrum = this.isDrum();
+
+            // If switching from/to drum track, need to re-render the whole score
+            // Due to the bug that Drum is not able to render in Tab View
+            if (fromDrum || isDrum) {
+                await this.load(trackID);
+            } else {
+                this.api.renderTracks([this.api.score.tracks[trackID]]);
+                this.setConfig("trackID", trackID);
+            }
+
+            // A practice range is tied to the previous instrument's bars, so it
+            // must not carry over to the newly selected track.
+            this.api.playbackRange = null;
+            this.api.clearPlaybackRangeHighlight();
+
+            this.closeAllList();
+        },
+
+        showList(type) {
+            if (type === "track") {
+                this.showTrackList = !this.showTrackList;
+                this.showAudioList = false;
+            } else if (type === "audio") {
+                this.showAudioList = !this.showAudioList;
+                this.showTrackList = false;
+            }
+        },
+
+        closeAllList() {
+            this.showTrackList = false;
+            this.showAudioList = false;
+        },
+
+        toggleSolo(trackID) {
+            if (!this.api) {
+                return;
+            }
+
+            if (this.soloTrackID === trackID) {
+                this.api.changeTrackMute(this.api.score.tracks, false);
+                this.soloTrackID = -1;
+                this.muteTrackList = {};
+            } else {
+                const muteList = [];
+                const soloList = [];
+
+                for (const track of this.api.score.tracks) {
+                    if (track.index !== trackID) {
+                        muteList.push(track);
+                        this.muteTrackList[track.index] = true;
+                    } else {
+                        soloList.push(track);
+                        this.muteTrackList[track.index] = false;
+                    }
+                }
+
+                this.api.changeTrackMute(muteList, true);
+                this.api.changeTrackMute(soloList, false);
+
+                this.soloTrackID = trackID;
+            }
+        },
+
+        toggleMute(trackID) {
+            this.soloTrackID = -1;
+
+            this.muteTrackList[trackID] = !this.muteTrackList[trackID];
+
+            const mute = this.muteTrackList[trackID];
+
+            this.api.changeTrackMute([
+                this.api.score.tracks[trackID],
+            ], mute);
+        },
+
+        toggleVolume(trackID, volume) {
+            if (!this.api) {
+                return;
+            }
+            const track = this.api.score.tracks.find(({ index }) => index === trackID);
+            this.api.changeTrackVolume(track, volume / 100);
+        },
+
+        edit() {
+            this.$router.push(`/tab/${this.tabID}/edit/info`);
+        },
+
+        hasBackingTrack() {
+            return !!this.api.score.backingTrack;
+        },
+
+        setConfig(key, value) {
+            localStorage.setItem(`tab-${this.tabID}-${key}`, JSON.stringify(value));
+        },
+
+        getConfig(key, defaultValue) {
+            const value = localStorage.getItem(`tab-${this.tabID}-${key}`);
+            if (value === null) {
+                return defaultValue;
+            }
+            return JSON.parse(value);
+        },
+
+        async saveYoutube() {
+            let res;
+            try {
+                res = await fetch(baseURL + `/api/tab/${this.tabID}/youtube/${this.youtube.videoID}`, {
+                    method: "POST",
+                    credentials: "include",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        syncMethod: this.youtube.syncMethod,
+                        simpleSync: this.youtube.simpleSync,
+                        advancedSync: this.youtube.advancedSync,
+                    }),
+                });
+
+                await checkFetch(res);
+            } catch (e) {
+                generalError(e);
+            }
+        },
+
+        async saveAudio() {
+            let res;
+            try {
+                res = await fetch(baseURL + `/api/tab/${this.tabID}/audio/${this.audio.filename}`, {
+                    method: "POST",
+                    credentials: "include",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        syncMethod: this.audio.syncMethod,
+                        simpleSync: this.audio.simpleSync,
+                        advancedSync: this.audio.advancedSync,
+                    }),
+                });
+
+                await checkFetch(res);
+            } catch (e) {
+                generalError(e);
+            }
+        },
+
+        /**
+         * Move the cursor to the previous/next bar.
+         * @param steps Number of bars to move. Negative for previous bars.
+         */
+        moveToBar(steps) {
+            try {
+                if (!this.api || !this.api.score || !this.api.score.masterBars || this.api.score.masterBars.length === 0) {
+                    return;
+                }
+
+                const masterBars = this.api.score.masterBars;
+                const currentTick = Number(this.api.tickPosition ?? 0);
+                let index = 0;
+                for (let i = 0; i < masterBars.length; i++) {
+                    const masterBarStart = masterBars[i].start ?? 0;
+                    if (masterBarStart <= currentTick) {
+                        index = i;
+                    } else {
+                        break;
+                    }
+                }
+
+                let target = index + steps;
+                if (target < 0) target = 0;
+                if (target >= masterBars.length) target = masterBars.length - 1;
+
+                const targetTick = masterBars[target].start ?? 0;
+                this.api.tickPosition = targetTick;
+            } catch (err) {
+                console.error("moveToBar error:", err);
+            }
+        },
+    },
+});
+</script>
+
+<template>
+    <main class="main" :data-bs-theme="scoreTheme">
+        <div class="head">
+            <h1>{{ tab.title }}</h1>
+            <p>
+                {{ tab.artist }}
+                <router-link v-if="songId" :to="songURL(songId)">Open the chords</router-link>
+            </p>
+            <p v-if="tab.source" class="made">Made from a text tab. The timing is worked out from the spacing, so check it by ear.</p>
+        </div>
+        <div class="key-signature badge bg-secondary" v-if="keySignature && setting.showKeySignature">
+            {{ keySignature }}
+        </div>
+        <div ref="bassTabContainer" v-pre></div>
+
+        <!-- Just add a margin, don't let youtube player overlay the tab -->
+        <div :class='{ "yt-margin": currentAudio.startsWith(`youtube-`) }'></div>
+
+        <div class="toolbar" :class='{ "auto-hide": setting.toolbarAutoHide }' @keydown.esc="closeAllList()">
+            <div class="scroll">
+                <div class="track-selector selector" ref="trackSelector">
+                    <button type="button" class="button" aria-haspopup="true" :aria-expanded="showTrackList" @click='showList("track")'>
+                        <span v-if="tracks.length > 0">{{ tracks[selectedTrack].name }}</span>
+                        <span v-else>Loading...</span>
+                    </button>
+                </div>
+
+                <div class="audio-selector selector" ref="audioSelector">
+                    <button type="button" class="button" aria-haspopup="true" :aria-expanded="showAudioList" @click='showList("audio")'>
+                        Audio
+                    </button>
+                </div>
+
+                <button class="btn btn-secondary" @click="playFromHighlightedRange()" v-if="playbackRange">
+                    <font-awesome-icon :icon='["fas", "play"]' />
+                    Restart
+                </button>
+
+                <button class="btn btn-primary" @click="playPause" :class="{ active: playing }">
+                    <span v-if="!playing">
+                        <font-awesome-icon :icon='["fas", "play"]' />
+                        Play
+                    </span>
+                    <span v-else>
+                        <font-awesome-icon :icon='["fas", "pause"]' />
+                        Pause
+                    </span>
+                </button>
+                <button type="button" class="btn btn-secondary" :aria-pressed="isLooping" @click="loop()" :class="{ active: isLooping }">
+                    <font-awesome-icon :icon='["fas", "check"]' v-if="isLooping" />
+                    Loop
+                </button>
+                <button type="button" class="btn btn-secondary" :aria-pressed="enableCountIn" @click="countIn()" :class='{ active: enableCountIn }'>
+                    <font-awesome-icon :icon='["fas", "check"]' v-if="enableCountIn" />
+                    Count in
+                </button>
+                <button type="button" class="btn btn-secondary" :aria-pressed="enableMetronome" @click="metronome()" :class='{ active: enableMetronome, disabled: currentAudio !== "synth" }'>
+                    <font-awesome-icon :icon='["fas", "check"]' v-if="enableMetronome" />
+                    Metronome
+                </button>
+
+                <div class="select-percentage">
+                    Speed: <input type="number" aria-label="Speed in percent" class="form-control" min="0" max="1000" step="1" v-model="speed" /> (%)
+                </div>
+
+                <div class="btn-edit" v-if="isLoggedIn">
+                    <button class="btn btn-secondary" @click="edit()">
+                        Edit
+                    </button>
+                </div>
+            </div>
+
+            <div class="track-list list" v-if="showTrackList" ref="trackList">
+                <div class="text-end list-header">
+                    <button type="button" class="close" aria-label="Close" @click="showTrackList = false"><font-awesome-icon :icon='["fas", "xmark"]' /></button>
+                </div>
+
+                <div class="track item" v-for="track in tracks" :key="track.id" :class="{ active: selectedTrack === track.id }">
+                    <button type="button" class="name" :aria-pressed="selectedTrack === track.id" @click="changeTrack(track.id)">{{ track.name }}</button>
+                    <button type="button" class="list-button solo" :aria-pressed="soloTrackID === track.id" :aria-label="`Solo ${track.name}`" @click="toggleSolo(track.id)"
+                        :class="{ active: soloTrackID === track.id }">Solo</button>
+                    <button type="button" class="list-button mute" :aria-pressed="Boolean(muteTrackList[track.id])" :aria-label="`Mute ${track.name}`" @click="toggleMute(track.id)"
+                        :class="{ active: muteTrackList[track.id] }">Mute</button>
+                    <div class="list-button select-percentage">
+                        Volume: <input type="number" :aria-label="`Volume of ${track.name} in percent`" min="0" max="1000" step="1" value="100" @change="toggleVolume(track.id, $event.target.value)" /> (%)
+                    </div>
+                </div>
+            </div>
+
+            <div class="audio-list list" v-if="showAudioList" ref="audioList">
+                <div class="text-end list-header">
+                    <button type="button" class="close" aria-label="Close" @click="showAudioList = false"><font-awesome-icon :icon='["fas", "xmark"]' /></button>
+                </div>
+
+                <button type="button" class="audio item" @click="audioSynth" :class='{ active: currentAudio === "synth" }'>
+                    <span class="name">Synth</span>
+                </button>
+
+                <button type="button" class="audio item" @click="audioBackingTrack" :class='{ active: currentAudio === "backingTrack" }' v-if="enableBackingTrack">
+                    <span class="name">Embedded Backing Track</span>
+                </button>
+
+                <button type="button" class="audio item" @click="audioYoutube(youtube.videoID)" v-for="youtube in youtubeList" :key="youtube.id"
+                    :class='{ active: currentAudio === "youtube-" + youtube.videoID }'>
+                    <span class="name">Youtube: {{ youtube.videoID }}</span>
+                </button>
+
+                <button type="button" class="audio item" @click="audioFile(audio.filename)" v-for="audio in audioList" :key="audio.filename"
+                    :class='{ active: currentAudio === "audio-" + audio.filename }'>
+                    <span class="name">{{ audio.filename }}</span>
+                </button>
+
+                <!-- No Audio -->
+                <button type="button"
+                    class="audio item"
+                    @click='currentAudio = "none";
+                    closeAllList()'
+                    :class='{ active: currentAudio === "none" }'
+                >
+                    <span class="name">No Audio (Mute)</span>
+                </button>
+
+                <div class="ms-4 me-4 mt-3 mb-3" v-if="isLoggedIn">
+                    <router-link :to="`/tab/${tab.id}/edit/audio`">Add Youtube or Audio File...</router-link>
+                </div>
+            </div>
+
+            <!-- USE v-show, because youtube player is not vue  -->
+            <div v-show='currentAudio.startsWith("youtube-") || currentAudio.startsWith("audio-")' class="player-container">
+                <!-- Simple sync edit -->
+                <div class="sync-offset ps-3 pe-3 p-2" v-if='syncMethod === "simple" && isLoggedIn && setting.showSyncOffset'>
+                    Sync Offset: <input type="number" aria-label="Sync offset in seconds" class="form-control" min="-100000" max="100000" step="0.1" v-model="simpleSyncSecond" /> s
+                </div>
+
+                <!-- Youtube Player -->
+                <div v-show='currentAudio.startsWith("youtube-")'>
+                    <div ref="youtube" class="player"></div>
+                </div>
+
+                <!-- Audio Player -->
+                <audio ref="audioPlayer" class="player" controls v-show='currentAudio.startsWith("audio-")' hidden></audio>
+            </div>
+        </div>
+    </main>
+</template>
+
+<style scoped lang="scss">
+$toolbar-height: 60px;
+$youtube-height: 200px;
+
+.main {
+    min-height: calc(100vh - 90px);
+    padding: 32px 2.5% ($toolbar-height + 40px);
+    background: var(--bg);
+    color: var(--text);
+}
+
+.head {
+    margin-bottom: 24px;
+
+    h1 {
+        margin: 0;
+        font-size: clamp(1.75rem, 4vw, 2.75rem);
+        line-height: 1.05;
+        overflow-wrap: anywhere;
+    }
+
+    p {
+        margin: 6px 0 0;
+        color: var(--muted);
+    }
+
+    a {
+        margin-left: 12px;
+    }
+}
+
+.yt-margin {
+    width: 1px;
+    height: $youtube-height !important;
+}
+
+.toolbar {
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    z-index: 1000;
+
+    &.auto-hide {
+        transition: transform 0.3s;
+        transform: translateY(calc(100% - 5px));
+
+        &:hover {
+            transform: translateY(0);
+        }
+    }
+
+    // Allow horizontal scroll
+    .scroll {
+        padding: 8px 15px;
+        display: flex;
+        align-items: center;
+        flex-grow: 4;
+        column-gap: 10px;
+
+        .btn-edit {
+            flex-grow: 1;
+            text-align: right;
+        }
+
+        .button,
+        .btn {
+            height: 44px;
+            white-space: nowrap;
+        }
+    }
+
+    .player-container {
+        position: absolute;
+        bottom: 100%;
+        right: 0;
+        display: flex;
+
+        // align bottom
+        align-items: flex-end;
+
+        white-space: nowrap;
+
+        .player {
+            height: 180px;
+        }
+
+        .sync-offset {
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            background-color: var(--panel);
+            border: 1px solid var(--line);
+
+            input {
+                margin: 0 5px;
+            }
+        }
+    }
+}
+
+.youtube {
+    margin-top: 20px;
+}
+
+$padding: 20px;
+
+.selector {
+    .button {
+        color: var(--text);
+        font-weight: 500;
+        padding: 0 15px;
+        border-radius: 6px;
+        background-color: var(--panel);
+        border: 1px solid var(--edge);
+        user-select: none;
+        transition: background-color 0.2s;
+        white-space: nowrap;
+
+        &:hover {
+            background-color: var(--pick);
+        }
+    }
+}
+
+.list {
+    position: absolute;
+    background-color: var(--panel);
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    bottom: $toolbar-height;
+    left: 15px;
+    min-width: 400px;
+    overflow: auto;
+    max-height: calc(100vh - 90px);
+
+    // TODO: No matter how big it is, the tab cursor (z-index: 1000) is always on top of it for unknown reason.
+    z-index: 1;
+
+    .list-header {
+        position: sticky;
+        top: 0;
+        background-color: var(--panel);
+        border-bottom: 1px solid var(--line);
+    }
+
+    .close {
+        width: 44px;
+        height: 44px;
+        border: 0;
+        background: none;
+        color: var(--text);
+    }
+
+    .item,
+    .item button {
+        color: var(--text);
+        text-align: left;
+        background: none;
+        border: 0;
+    }
+
+    button:focus-visible {
+        outline-offset: -3px;
+    }
+
+    .item {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        padding: 0;
+        border-bottom: 1px solid var(--line);
+
+        &.active {
+            background-color: var(--pick);
+        }
+
+        .name {
+            flex-grow: 1;
+            font-weight: bold;
+            padding: $padding;
+            height: 100%;
+            border-right: 1px solid var(--line);
+
+            &:hover {
+                background-color: var(--pick);
+            }
+        }
+    }
+}
+
+.track-list {
+    .track {
+        .list-button {
+            background-color: var(--panel);
+            border-right: 1px solid var(--line);
+            padding: $padding;
+            height: 100%;
+
+            &:hover {
+                color: var(--chord);
+            }
+
+            &.active {
+                background-color: var(--text);
+                color: var(--bg);
+            }
+        }
+    }
+}
+
+.audio-selector {
+    position: relative;
+}
+
+.track-selector {
+    position: relative;
+}
+
+.select-percentage {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+
+    input {
+        min-width: 90px;
+        border: 0;
+    }
+}
+
+.mobile {
+    .list {
+        width: 100%;
+        min-width: 0;
+        left: 0;
+    }
+
+    // The name gets a line of its own, so that nothing is off the screen
+    .track {
+        flex-wrap: wrap;
+
+        .name {
+            flex-basis: 100%;
+            border-right: 0;
+        }
+
+        .list-button {
+            padding: 12px 16px;
+        }
+    }
+
+    .toolbar {
+        // Above the sections at the bottom of the screen
+        bottom: calc(80px + env(safe-area-inset-bottom));
+
+        .scroll {
+            overflow-x: auto;
+        }
+
+        .player-container {
+            .sync-offset {
+                display: none;
+            }
+        }
+    }
+
+    .speed {
+        input {
+            width: 100px;
+        }
+    }
+}
+
+.key-signature {
+    position: absolute;
+    margin-left: 30px;
+}
+</style>

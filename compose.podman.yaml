@@ -1,8 +1,0 @@
-# Rootless Podman: files in SONGS_DIR stay owned by the user who runs the stack.
-x-podman:
-  in_pod: false
-
-services:
-  dissonance:
-    userns_mode: "keep-id:uid=1000,gid=1000"
-    user: "1000:1000"

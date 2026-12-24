@@ -1,0 +1,18 @@
+{
+    "lock": false,
+    // Packages must be a day old, except our own
+    "minimumDependencyAge": { "age": "P1D", "exclude": ["npm:@dmnerd/microtonal"] },
+    "unstable": [
+        "fmt-component"
+    ],
+    "exclude": [
+        "public/font",
+        "public/soundfont"
+    ],
+    "fmt": {
+        "indentWidth": 4,
+        "semiColons": true,
+        "singleQuote": false,
+        "lineWidth": 200
+    }
+}

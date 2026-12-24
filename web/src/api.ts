@@ -1,0 +1,37 @@
+import { baseURL } from "./app.ts";
+import { router } from "./router.ts";
+
+/** Calls the server and returns its answer. Without a login it opens the login page. */
+export async function api<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
+    let res: Response;
+    try {
+        res = await fetch(baseURL + "/api" + path, {
+            method,
+            credentials: "include",
+            headers: body === undefined ? {} : { "Content-Type": "application/json" },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+    } catch {
+        throw new Error("Guitarstack can't be reached. Check your connection and try again.");
+    }
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok) {
+        return data;
+    }
+    if (data?.msg === "Not logged in") {
+        await router.push({ path: "/login", query: { next: router.currentRoute.value.path } });
+    }
+    throw new Error(data?.msg ?? `The server answered with error ${res.status}.`);
+}
+
+export interface SongInfo {
+    id: string;
+    title: string;
+    artist: string;
+    key: string;
+    source: string;
+    changedAt: string;
+}
+
+export const songURL = (id: string) => `/songs/${encodeURIComponent(id)}`;
+export const message = (e: unknown) => e instanceof Error ? e.message : String(e);

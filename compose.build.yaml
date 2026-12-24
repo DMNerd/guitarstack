@@ -1,6 +1,0 @@
-# Build the images from local clones of the forks next to this folder.
-services:
-  gateway: { build: ./gateway }
-  dissonance: { build: ../dissonance }
-  mytabs: { build: ../its-mytabs }
-  freetar: { build: ../freetar }

@@ -1,0 +1,243 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { authClient, isLoggedIn } from "../auth-client.ts";
+
+const route = useRoute(), router = useRouter();
+const loggedIn = ref<boolean | null>(null);
+const fixedHeader = ref(false);
+const places = [{ name: "Find", to: "/" }, { name: "Songs", to: "/songs" }, { name: "Tabs", to: "/tabs" }];
+
+const isHere = (to: string) => to === "/" ? route.path === "/" : route.path.startsWith(to) || (to === "/tabs" && /^\/(?:tab\/|new-tab)/.test(route.path));
+
+watch(route, () => fixedHeader.value = false);
+onMounted(async () => {
+    loggedIn.value = await isLoggedIn();
+    // Shared tabs and settings are the only pages without a login. The page inside may have sent
+    // the visitor to the login already.
+    if (!loggedIn.value && !/^\/(?:tab\/[^/]+$|settings|login)/.test(route.path) && !window.isDemo) {
+        router.replace({ path: "/login", query: route.path === "/" ? {} : { next: route.path } });
+    }
+});
+
+async function logOut() {
+    await authClient.signOut();
+    router.push("/login");
+}
+</script>
+
+<template>
+    <div class="shell" :class="{ 'fixed-header': fixedHeader }">
+        <a class="skip" href="#content">Skip to the page</a>
+        <header>
+            <div class="top">
+                <router-link class="name" to="/">Guitarstack</router-link>
+                <div class="account">
+                    <router-link to="/settings">Settings</router-link>
+                    <button v-if="loggedIn" type="button" @click="logOut">Log out</button>
+                    <router-link v-else-if="loggedIn === false" to="/login">Log in</router-link>
+                </div>
+            </div>
+            <div class="strings" aria-hidden="true"><i v-for="n in 6" :key="n"></i></div>
+            <nav v-if="loggedIn !== false" aria-label="Main">
+                <router-link v-for="p in places" :key="p.to" :to="p.to" :class="{ here: isHere(p.to) }" :aria-current="isHere(p.to) ? 'page' : undefined">{{ p.name }}</router-link>
+            </nav>
+        </header>
+        <div id="content" tabindex="-1">
+            <router-view v-slot="{ Component }">
+                <component :is="Component" @setFixedHeader="fixedHeader = $event" />
+            </router-view>
+        </div>
+    </div>
+</template>
+
+<style lang="scss" scoped>
+.skip {
+    position: absolute;
+    left: -999px;
+
+    &:focus {
+        left: 16px;
+        top: 8px;
+        z-index: 1100;
+        padding: 8px 12px;
+        background: var(--bg);
+    }
+}
+
+#content:focus {
+    outline: none;
+}
+
+header {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    background: var(--bg);
+}
+
+.top {
+    display: contents;
+}
+
+.name {
+    grid-column: 1;
+    grid-row: 1;
+    padding: 12px 32px;
+    font-family: var(--heading);
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--text);
+    text-decoration: none;
+}
+
+nav {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+
+    a {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 64px;
+        padding: 0 20px;
+        font-size: 1.12rem;
+        font-weight: 500;
+        color: var(--muted);
+        text-decoration: none;
+
+        &:hover {
+            color: var(--text);
+        }
+
+        &.here {
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        // A fret dot on the strings marks the open section
+        &.here::after {
+            content: "";
+            position: absolute;
+            left: 50%;
+            bottom: -21px;
+            z-index: 1;
+            width: 16px;
+            height: 16px;
+            margin-left: -8px;
+            border-radius: 50%;
+            background: var(--text);
+            box-shadow: 0 0 0 3px var(--bg);
+        }
+    }
+}
+
+.account {
+    grid-column: 3;
+    grid-row: 1;
+    display: flex;
+    gap: 24px;
+    padding: 0 32px;
+
+    a,
+    button {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--muted);
+        text-decoration: none;
+
+        &:hover {
+            color: var(--text);
+            text-decoration: underline;
+        }
+    }
+}
+
+.strings {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+
+    i {
+        height: 1px;
+        background: var(--string);
+
+        &:nth-child(4),
+        &:nth-child(5) {
+            height: 2px;
+        }
+
+        &:nth-child(6) {
+            height: 3px;
+        }
+    }
+}
+
+.fixed-header {
+    padding-top: 90px;
+
+    header {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 1000;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .shell {
+        padding-bottom: calc(100px + env(safe-area-inset-bottom));
+    }
+
+    .name {
+        padding: 8px 20px;
+    }
+
+    .account {
+        gap: 20px;
+        padding: 0 20px;
+    }
+
+    // The sections move to the thumb: strings on top, names below
+    .strings {
+        position: fixed;
+        bottom: calc(64px + env(safe-area-inset-bottom));
+        left: 0;
+        right: 0;
+        z-index: 1001;
+        background: var(--bg);
+    }
+
+    nav {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 1001;
+        padding-bottom: env(safe-area-inset-bottom);
+        background: var(--bg);
+
+        a {
+            flex: 1;
+
+            &.here::after {
+                top: -17px;
+                bottom: auto;
+            }
+        }
+    }
+
+    .fixed-header {
+        padding-top: 60px;
+    }
+}
+</style>

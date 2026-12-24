@@ -1,0 +1,36 @@
+// Guitarstack's colours. Red marks the one main action on a page, green marks chords and links.
+:root,
+[data-bs-theme="light"] {
+    --bg: #f1f5f3;
+    --panel: #fafcfb;
+    --text: #14211d;
+    --muted: #4c5f58;
+    --line: #c6d4ce;
+    --pick: #bfe0d3;
+    --chord: #0d644c;
+    --act: #bd2d2a;
+    --act-over: #9f2422;
+    --on-act: #ffffff;
+    --string: #8fa69d;
+    --edge: #71857d;
+}
+
+[data-bs-theme="dark"] {
+    --bg: #101715;
+    --panel: #18211e;
+    --text: #e6eeea;
+    --muted: #a3b5ad;
+    --line: #30403a;
+    --pick: #24493c;
+    --chord: #86d6b9;
+    --act: #ef6a60;
+    --act-over: #f5857c;
+    --on-act: #190b09;
+    --string: #5d736a;
+    --edge: #71877e;
+}
+
+:root {
+    --heading: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+    --mono: "DM Mono", ui-monospace, Menlo, monospace;
+}

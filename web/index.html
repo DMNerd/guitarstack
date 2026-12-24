@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+        <meta name="color-scheme" content="light dark" />
+        <title>Guitarstack</title>
+        <script>
+        // Follows the system's light or dark setting, before anything is drawn
+        const dark = matchMedia("(prefers-color-scheme: dark)");
+        const setTheme = () => document.documentElement.dataset.bsTheme = dark.matches ? "dark" : "light";
+        dark.addEventListener("change", setTheme);
+        setTheme();
+        </script>
+    </head>
+    <body>
+        <div id="app"></div>
+        <script>
+        try {
+            window.isDemo = JSON.parse(document.getElementById("app-config").textContent).isDemo;
+        } catch {
+            window.isDemo = false;
+        }
+        </script>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>

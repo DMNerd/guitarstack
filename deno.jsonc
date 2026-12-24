@@ -1,0 +1,81 @@
+{
+    "version": "0.2.0",
+
+    "unstable": [
+        "fmt-component",
+        "kv"
+    ],
+
+    "tasks": {
+        "start": "deno run --allow-all server/main.ts",
+        "dev-server": "NODE_ENV=development deno run --allow-all --watch --watch-exclude=dist server/main.ts",
+        "dev-web": "cd web && deno install && deno run dev-frontend",
+        "build": "cd web && deno install && deno run build",
+        "test": "deno test --allow-all server shared",
+        "e2e": "cd web && deno run -A npm:@playwright/test test --project=chromium",
+        "fmt": "deno fmt && deno lint --fix && cd web && deno fmt",
+        "check": "deno fmt --check && deno lint && deno check && cd web && deno fmt --check"
+    },
+
+    // Packages must be a day old, except our own
+    "minimumDependencyAge": { "age": "P1D", "exclude": ["npm:@dmnerd/microtonal"] },
+    "nodeModulesDir": "none",
+    "lock": false,
+
+    "exclude": [
+        "web",
+        "dist",
+        "data",
+        "assets"
+    ],
+
+    // Run `deno fmt` to format your code
+    "fmt": {
+        "indentWidth": 4,
+        "semiColons": true,
+        "singleQuote": false,
+        "lineWidth": 200
+    },
+
+    // Lint
+    "lint": {
+        "plugins": [
+            "jsr:@aireone/deno-lint-curly@0.2.0"
+        ],
+        "rules": {
+            "tags": ["recommended"],
+            "exclude": [
+                "prefer-const",
+                "no-process-global",
+                "require-await",
+                "no-unused-vars"
+            ]
+        }
+    },
+
+    "imports": {
+        "@dmnerd/microtonal": "npm:@dmnerd/microtonal@0.7.0",
+        "@coderline/alphatab": "npm:@coderline/alphatab@1.8.4",
+        "@foleyjs/core": "npm:@foleyjs/core@~2.7.0",
+        "@hono/hono": "jsr:@hono/hono@~4.9.12",
+        "@hono/node-server": "npm:@hono/node-server@~1.19.9",
+        "@std/dotenv": "jsr:@std/dotenv@~0.225.6",
+        "@std/fs": "jsr:@std/fs@~1.0.23",
+        "@std/jsonc": "jsr:@std/jsonc@~1.0.2",
+        "@std/path": "jsr:@std/path@~1.1.4",
+        "@std/tar": "jsr:@std/tar@^0.1.10",
+        "@types/sanitize-filename": "npm:@types/sanitize-filename@~1.6.3",
+        "@wasm-audio-decoders/flac": "npm:@wasm-audio-decoders/flac@~0.2.10",
+        "@wasm-audio-decoders/ogg-vorbis": "npm:@wasm-audio-decoders/ogg-vorbis@~0.1.20",
+        "mpg123-decoder": "npm:mpg123-decoder@~1.0.3",
+        "piscina": "npm:piscina@~4.9.3",
+        "wav-decoder": "npm:wav-decoder@~1.3.0",
+        "wave-resampler": "npm:wave-resampler@~1.0.0",
+        "better-auth": "npm:better-auth@~1.3.34",
+        "cheerio": "npm:cheerio@~1.1.2",
+        "sanitize-filename": "npm:sanitize-filename@~1.6.3",
+        "socket.io": "npm:socket.io@~4.8.3",
+        "wasm-media-encoders": "npm:wasm-media-encoders@~0.7.0",
+        "zod": "npm:zod@~4.1.13"
+    }
+}
