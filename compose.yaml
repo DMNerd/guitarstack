@@ -25,7 +25,7 @@ services:
 
     # Our fork of Freetar, with the button that saves to Guitarstack
     freetar:
-        image: ghcr.io/dmnerd/freetar:${FREETAR_VERSION:-0.24.0-2}
+        image: ghcr.io/dmnerd/freetar:${FREETAR_VERSION:-0.24.0-3}
         restart: unless-stopped
         read_only: true
         tmpfs: [/tmp]
