@@ -268,7 +268,9 @@ export type Word = Part[];
 export type SheetLine =
     | { kind: "words"; words: Word[]; chords: boolean }
     | { kind: "tab"; text: string }
-    | { kind: "comment"; text: string };
+    | { kind: "comment"; text: string }
+    /** The chorus once more: its name, and its lines to look at. */
+    | { kind: "chorus"; text: string; lines: SheetLine[] };
 export interface Section {
     type: string;
     name: string;
@@ -344,6 +346,7 @@ export function toWords(line: string): Word[] {
 export function parseChordPro(content: string): Sheet {
     const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, tuning: "", source: "", youtube: "", sections: [] };
     let section: Section | null = null, inTab = false;
+    const repeats: { line: SheetLine & { kind: "chorus" }; after: number }[] = [];
     const add = (line: SheetLine) => {
         if (!section) {
             section = { type: "", name: "", lines: [] };
@@ -379,7 +382,9 @@ export function parseChordPro(content: string): Sheet {
             } else if (name.startsWith("end_of_")) {
                 section = null;
             } else if (name === "chorus") {
-                add({ kind: "comment", text: "Chorus" });
+                const line = { kind: "chorus" as const, text: value.replace(/^label="(.*)"$/, "$1"), lines: [] };
+                repeats.push({ line, after: sheet.sections.length });
+                add(line);
             }
         } else if (/^\s*#/.test(line) && !inTab) {
             const source = /^\s*#\s*(?:Source|Quelle):\s*(\S+)/.exec(line);
@@ -395,6 +400,13 @@ export function parseChordPro(content: string): Sheet {
             // Without named sections, a blank line starts a new block
             section = null;
         }
+    }
+    for (const { line, after } of repeats) {
+        // The chorus before it, or the first one when the song only gets to it later
+        const isChorus = (s: Section) => s.type === "chorus" && s.lines.some((l) => l.kind !== "chorus");
+        const chorus = sheet.sections.slice(0, after).findLast(isChorus) ?? sheet.sections.find(isChorus);
+        line.text ||= chorus?.name || "Chorus";
+        line.lines = chorus?.lines.filter((l) => l.kind !== "chorus") ?? [];
     }
     sheet.sections = sheet.sections.filter((s) => s.lines.length || s.name);
     // An H chord means that the sheet uses Czech or German names, where B is B flat
@@ -416,19 +428,32 @@ export function setYoutube(content: string, id: string): string {
     return lines.join("\n");
 }
 
-/** The song's key, or its first chord when no key is given. */
+/** The notes of a chord without its sevenths and other colours, which would point a blues to another key. */
+function triad(root: string, quality: string): string[] {
+    const low = /^(?:dim|°|ø|o(?!mit))/.test(quality);
+    return [root, Note.transpose(root, low || MINOR.test(quality) ? "3m" : "3M"), Note.transpose(root, low || /b5/.test(quality) ? "5d" : "5P")];
+}
+
+/** The key the song names, or else a guess from all its chords, like "G" or "Em". */
 export function songKey(sheet: Sheet): string {
     if (sheet.key && isChord(sheet.key)) {
         return sheet.key;
     }
-    for (const s of sheet.sections) {
-        for (const l of s.lines) {
-            const part = l.kind === "words" && l.words.flat().find((p) => isChord(p.chord));
-            if (part) {
-                const m = CHORD.exec(part.chord)!;
-                return m[1] + (MINOR.test(m[2]) ? "m" : "");
-            }
-        }
+    const chords = sheet.sections.flatMap((s) => s.lines).flatMap((l) => l.kind === "words" ? l.words.flat() : [])
+        .map((p) => CHORD.exec(p.chord.replace(/^[()]+|[()]+$/g, ""))).filter((m) => m !== null);
+    if (!chords.length) {
+        return "";
     }
-    return "";
+    const names = chords.map((m) => m[1] + (MINOR.test(m[2]) ? "m" : ""));
+    // One or two chords fit too many keys
+    const best = new Set(names).size > 2 ? Key.detect(chords.flatMap((m) => triad(m[1], m[2])))[0] : undefined;
+    if (!best) {
+        return names[0];
+    }
+    // A key and its relative share their notes: the one the song starts and ends on is home
+    const relative = best.type === "major" ? Note.transpose(best.tonic, "6M") + "m" : Note.transpose(best.tonic, "3m");
+    const same = (a: string, b: string) => a.endsWith("m") === b.endsWith("m") && Note.chroma(a.replace("m", "")) === Note.chroma(b.replace("m", ""));
+    const key = same(names[0], relative) && same(names.at(-1)!, relative) ? relative : best.tonic + (best.type === "minor" ? "m" : "");
+    // Spelled as in the song: F# stays F#
+    return names.find((n) => same(n, key)) ?? key;
 }

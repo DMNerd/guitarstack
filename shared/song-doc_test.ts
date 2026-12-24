@@ -1,6 +1,31 @@
 import assert from "node:assert/strict";
 import { parseChordPro } from "./chordpro.ts";
-import { changeText, chordsFrom, copyChords, docBlocks, getHead, insertSong, offerChords, placeByWidth, readChord, readDoc, readPiece, samePlace, setHead, takeInTyped, writeDoc } from "./song-doc.ts";
+import {
+    addPart,
+    changeText,
+    chordsFrom,
+    copyChords,
+    docBlocks,
+    getHead,
+    guessKey,
+    insertSong,
+    keyChords,
+    movePart,
+    nextName,
+    placeByWidth,
+    readChord,
+    readDoc,
+    readPiece,
+    removePart,
+    renamePart,
+    samePlace,
+    setChordRow,
+    setHead,
+    songParts,
+    takeInTyped,
+    tidy,
+    writeDoc,
+} from "./song-doc.ts";
 
 const SONG = `{title: Test Song}
 {artist: Traditional}
@@ -86,8 +111,10 @@ Deno.test("chords are read the way people type them", () => {
 });
 
 Deno.test("the song's own chords are offered first, then those of its key", () => {
-    assert.deepEqual(offerChords(readDoc("[G]la [D7]la [G]la")), ["G", "D7", "Am", "Bm", "C", "D", "Em"]);
-    assert.ok(offerChords(readDoc("la")).includes("Am"));
+    assert.deepEqual(keyChords("G"), ["G", "C", "D", "Em", "Am", "Bm"]);
+    assert.deepEqual(keyChords("Em"), ["Em", "G", "Am", "B", "C", "D"]);
+    assert.ok(keyChords("").includes("Am"));
+    assert.equal(guessKey(readDoc("{title: A}\n{key: Dm}\n[G]la [C]la [D]la [G]la")), "G");
 });
 
 Deno.test("chords are copied to the next verse by syllables", () => {
@@ -108,4 +135,70 @@ Deno.test("title, artist and capo are kept above the song", () => {
     doc = setHead(setHead(setHead(doc, "capo", "2"), "artist", "Me"), "title", "My {Song}");
     assert.equal(writeDoc(doc), "{title: My  Song}\n{artist: Me}\n{capo: 2}\n\nla\n");
     assert.equal(getHead(setHead(doc, "capo", ""), "capo"), "");
+});
+
+Deno.test("a repeated chorus is kept, and named after the chorus", () => {
+    const song = "{title: A}\n\n{start_of_chorus: R}\nla\n{end_of_chorus}\n\n{chorus}\n\n{chorus: 2x}\n", doc = readDoc(song);
+    assert.equal(writeDoc(doc), song);
+    assert.deepEqual(docBlocks(doc).flatMap((b) => b.lines.map((l) => l.text)), ["la", "R", "2x"]);
+});
+
+Deno.test("new sections are called what the song calls them", () => {
+    const next = (text: string, name: string) => nextName(readDoc(text), name);
+    assert.deepEqual(["Verse", "Chorus", "Solo"].map((n) => next("la", n)), ["Verse 1", "Chorus", "Solo"]);
+    const song = "{sov: Sloka 1}\nla\n{eov}\n{soc: Refrén 2}\nla\n{eoc}\n{sov: Sloka 2}\nla\n{eov}";
+    assert.deepEqual(["Verse", "Chorus"].map((n) => next(song, n)), ["Sloka 3", "Refrén 2"]);
+});
+
+const plain = (text: string) => ({ head: [], types: {}, marks: [], text });
+const parts = (doc: ReturnType<typeof readDoc>) => songParts(doc).map((p) => [p.name, ...p.segments.map((s) => `${s.kind}:${s.text}`)]);
+
+Deno.test("a song is edited in parts", () => {
+    const doc = readDoc("[C]la\nlo\n\n{soc: R}\n[F] [G]\nla\n{eoc}\n\n{chorus}\n\n{c: slow}\n{sot}\ne|--1\n\nB|--1\n{eot}");
+    assert.deepEqual(parts(doc), [["", "words:la\nlo"], ["R", "chords: ", "words:la"], ["", "repeat:R"], ["", "comment:slow", "tab:e|--1\n\nB|--1"]]);
+    for (const p of songParts(doc)) {
+        for (const s of p.segments) {
+            assert.ok(s.kind === "comment" || s.kind === "repeat" || doc.text.slice(s.from, s.to) === s.text);
+        }
+    }
+});
+
+Deno.test("empty lines stay with the part above while someone types", () => {
+    const at = (text: string) => parts({ head: [], types: {}, marks: [], text });
+    assert.deepEqual(at(""), [["", "words:"]]);
+    assert.deepEqual(at("a\n\n"), [["", "words:a\n\n"]]);
+    assert.deepEqual(at("a\n\n\nb"), [["", "words:a\n"], ["", "words:b"]]);
+    assert.deepEqual(at("a\n\nb"), [["", "words:a"], ["", "words:b"]]);
+    assert.deepEqual(at("\n\nb"), [["", "words:"], ["", "words:b"]]);
+});
+
+Deno.test("a name gets a line to write on", () => {
+    const two = tidy({ head: [], types: {}, marks: [], text: "[One]\n\n[Two]" }, 5);
+    assert.deepEqual([two.doc.text, two.caret, songParts(two.doc).map((p) => p.from)], ["[One]\n\n\n[Two]\n", 6, [6, 14]]);
+});
+
+Deno.test("parts are moved, added, renamed and removed with their chords", () => {
+    const doc = readDoc("{title: A}\n\n[C]one\n\n{soc: R}\n[F]two\n{eoc}\n\nthree [G]");
+    const song = (d: typeof doc) => writeDoc(d).slice("{title: A}\n\n".length).trim();
+    assert.equal(song(movePart(doc, 1, -1)), "{start_of_chorus: R}\n[F]two\n{end_of_chorus}\n\n[C]one\n\nthree [G]");
+    assert.equal(song(removePart(doc, 1)), "[C]one\n\nthree [G]");
+    assert.equal(song(removePart(removePart(removePart(doc, 0), 0), 0)), "");
+    const more = addPart(doc, 0, { text: "{chorus}" });
+    assert.deepEqual([more.index, song(more.doc)], [1, "[C]one\n\n{chorus}\n\n{start_of_chorus: R}\n[F]two\n{end_of_chorus}\n\nthree [G]"]);
+    const first = addPart(readDoc(""), 0, { name: "Verse 1" });
+    assert.deepEqual([first.index, first.doc.text], [0, "[Verse 1]\n"]);
+    assert.match(song(renamePart(doc, 1, "Hlavní")), /start_of_chorus: Hlavní/);
+    assert.match(song(renamePart(doc, 1, "Sloka 2")), /start_of_verse: Sloka 2/);
+    assert.equal(song(renamePart(doc, 1, "")), "[C]one\n\n[F]two\n\nthree [G]");
+});
+
+Deno.test("a chord alone in brackets is a chord, and a section named like one stays", () => {
+    assert.equal(writeDoc(takeInTyped(plain("[Am]\nla"), (t) => t.length)).trim(), "[Am]\nla");
+    const named = "{start_of_verse: A}\nla\n{end_of_verse}\n";
+    assert.equal(writeDoc(readDoc(named)), named);
+});
+
+Deno.test("a line of chords is rewritten", () => {
+    const doc = setChordRow(readDoc("[C][G]\n[F]la"), 0, ["C", "G", "Am"]);
+    assert.equal(writeDoc(doc), "[C] [G] [Am]\n[F]la\n");
 });

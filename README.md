@@ -4,8 +4,8 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
 
 - **Songs** holds everything in one list, with favourites and what you opened last. Chord sheets come with key changes, text size, scrolling at a speed kept for each song, and Czech note names (H and
   B). Tabs play: Guitar Pro and MusicXML files you upload, and text tabs you paste.
-- **Write your own**: type the words, tap a word and choose its chord. Chords can be dragged, stay with their word when you change the text, and copy over to the next verse. Songs pasted from Word
-  keep their chords in place.
+- **Write your own**: type the words, tap above one and choose its chord. The chords of the song's key are offered first. Chords can be dragged, stay with their word when you change the text, and copy
+  over to the next verse. Verses and choruses can be moved, and a chorus that comes again takes one line. Songs pasted from Word keep their chords in place.
 - **Find** searches Ultimate Guitar (or your own Freetar), Songsterr, [Akordy](https://akordy.kytary.cz/) and [Velký zpěvník](https://www.velkyzpevnik.cz/). The two Czech sites show their chords right
   in the app; the others open in a new tab. Songs from any site can be pasted as text.
 - **Both in one song**: paste a song and Guitarstack finds its chords and its tab by itself. Chords and tabs you save separately pair up by title and artist, and one switch moves between them.
