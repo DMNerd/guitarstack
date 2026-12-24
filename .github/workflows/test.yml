@@ -30,12 +30,16 @@ jobs:
             - uses: denoland/setup-deno@v2
               with: { deno-version: 2.9.5 }
             - run: cd web && deno install && deno run -A npm:playwright@1.66.0 install --with-deps chromium
+            # YouTube does not play on GitHub's servers
             - run: deno task e2e --shard=${{ matrix.part }}/3
+              env: { MYTABS_SKIP_YOUTUBE: 1 }
 
     image:
         runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@v6
-            - run: cp .env.example .env && docker compose config --quiet
-            - run: docker compose build guitarstack
-            - run: docker compose up --wait guitarstack
+            - run: cp .env.example .env
+            - run: docker compose -f compose.no-freetar.yaml up --build --wait
+            - run: docker compose -f compose.no-freetar.yaml down
+            - run: docker compose up --wait
+            - run: curl -fsS http://localhost:8083/ -o /dev/null

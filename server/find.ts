@@ -166,22 +166,15 @@ export function readVelkyResults(json: string): FindResult[] {
     }));
 }
 
-export interface Found {
-    results: FindResult[];
-    /** Sites that gave no answer, in words for the person searching. */
-    problems: string[];
-}
-
-/** Asks both sites at once. One that fails does not hold back the other. */
-export async function search(query: string): Promise<Found> {
-    const answers = await Promise.allSettled([
-        cached(`akordy search ${query}`, async () => readAkordyResults(await load("akordy", `songs?${new URLSearchParams({ query })}`) ?? "")),
-        cached(`velky search ${query}`, async () => readVelkyResults(await load("velky", `?${new URLSearchParams({ q: query, do: "typeaheadSongInterpret" })}`) ?? "[]")),
-    ]);
-    return {
-        results: answers.flatMap((a) => a.status === "fulfilled" ? a.value : []),
-        problems: answers.flatMap((a) => a.status === "rejected" ? [a.reason instanceof Error ? a.reason.message : String(a.reason)] : []),
-    };
+/** Searches one site. */
+export function search(site: string, query: string): Promise<FindResult[]> {
+    if (site === "akordy") {
+        return cached(`akordy search ${query}`, async () => readAkordyResults(await load("akordy", `songs?${new URLSearchParams({ query })}`) ?? ""));
+    }
+    if (site === "velky") {
+        return cached(`velky search ${query}`, async () => readVelkyResults(await load("velky", `?${new URLSearchParams({ q: query, do: "typeaheadSongInterpret" })}`) ?? "[]"));
+    }
+    throw new Error("Guitarstack can't search this site.");
 }
 
 export function checkSong(site: string, path: string): Site {

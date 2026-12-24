@@ -1,0 +1,26 @@
+# Guitarstack without Freetar:
+#   docker compose -f compose.no-freetar.yaml up -d
+name: guitarstack
+
+services:
+    guitarstack:
+        image: ghcr.io/dmnerd/guitarstack:${GUITARSTACK_VERSION:-0.2.0}
+        build: .
+        restart: unless-stopped
+        environment:
+            TZ: ${TZ:-UTC}
+            PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+            OIDC_ISSUER: ${OIDC_ISSUER:-}
+            OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+            OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc
+            OIDC_NAME: ${OIDC_NAME:-}
+            OIDC_ALLOWED_GROUPS: ${OIDC_ALLOWED_GROUPS:-}
+            PASSWORD_LOGIN: ${PASSWORD_LOGIN:-}
+        volumes:
+            - ${DATA_DIR:-data}:/app/data
+            - ./secrets:/run/secrets:ro
+        ports:
+            - "${BIND:-127.0.0.1}:${PORT:-8080}:47777"
+
+volumes:
+    data:

@@ -59,7 +59,7 @@ test.describe("home page columns", () => {
         await expect(tabList.locator(".tab-item", { hasText: BACKING_TRACK_TITLE })).toBeVisible();
 
         // Search filters the list
-        await page.getByLabel("Search tabs").fill("Hare");
+        await page.getByLabel("Search your tabs").fill("Saints");
         await expect(tabList.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
         await expect(tabList.locator(".tab-item", { hasText: BACKING_TRACK_TITLE })).toHaveCount(0);
     });
@@ -74,8 +74,8 @@ test.describe("home page columns", () => {
         await page.goto("/tabs");
 
         await expect(page.locator(".home-col-tablist")).toBeVisible();
-        await expect(page.locator(".box.box-left")).toHaveText(/No Recent Tabs/);
-        await expect(page.locator(".box.box-right")).toHaveText(/No Favorite Tabs/);
+        await expect(page.locator(".box.box-left")).toHaveText(/Tabs you open show up here/);
+        await expect(page.locator(".box.box-right")).toHaveText(/Tabs you mark with the star show up here/);
     });
 
     test("recent tabs only -> fav column shows an empty message", async ({ page, request }) => {
@@ -91,7 +91,7 @@ test.describe("home page columns", () => {
         const recent = page.locator(".box.box-left");
         await expect(recent).toBeVisible();
         await expect(recent.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
-        await expect(page.locator(".box.box-right")).toHaveText(/No Favorite Tabs/);
+        await expect(page.locator(".box.box-right")).toHaveText(/Tabs you mark with the star show up here/);
     });
 
     test("fav tabs only -> recent column shows an empty message", async ({ page, request }) => {
@@ -107,7 +107,7 @@ test.describe("home page columns", () => {
         const fav = page.locator(".box.box-right");
         await expect(fav).toBeVisible();
         await expect(fav.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
-        await expect(page.locator(".box.box-left")).toHaveText(/No Recent Tabs/);
+        await expect(page.locator(".box.box-left")).toHaveText(/Tabs you open show up here/);
     });
 
     test("recent and fav both populated -> all three columns shown", async ({ page, request }) => {
@@ -141,7 +141,7 @@ test.describe("home page columns", () => {
         await expect(titles).toHaveText(["Newer", "Older"]);
     });
 
-    test("Total Tabs count includes favorited tabs", async ({ page, request }) => {
+    test("the tab count includes favorited tabs", async ({ page, request }) => {
         await waitForDemoTab(request);
         await login(page);
         await mockTabs(page, [
@@ -152,7 +152,7 @@ test.describe("home page columns", () => {
 
         // The total count reflects every tab (fav + non-fav), not just the
         // non-fav list shown in the tab list column.
-        await expect(page.locator("text=Total Tabs: 2")).toBeVisible();
+        await expect(page.locator("text=Search your tabs (2)")).toBeVisible();
     });
 
     test("opening a tab adds it to the recent column", async ({ page, request }) => {

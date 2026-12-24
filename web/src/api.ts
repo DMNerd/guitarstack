@@ -18,8 +18,10 @@ export async function api<T>(path: string, body?: unknown, method = body === und
     if (res.ok && data?.ok) {
         return data;
     }
-    if (data?.msg === "Not logged in") {
-        await router.push({ path: "/login", query: { next: router.currentRoute.value.path } });
+    const here = router.currentRoute.value;
+    // Several requests can fail at once: the first one opens the login page
+    if (data?.msg === "Not logged in" && here.path !== "/login") {
+        await router.push({ path: "/login", query: { next: here.fullPath } });
     }
     throw new Error(data?.msg ?? `The server answered with error ${res.status}.`);
 }

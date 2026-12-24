@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api, message, songURL } from "../api.ts";
 import { getSetting } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
 
 interface Result {
-    site: "akordy" | "velky";
+    site: Site;
     path: string;
     title: string;
     artist: string;
@@ -18,6 +18,7 @@ interface Song extends Result {
 }
 
 const siteNames = { akordy: "Akordy", velky: "Velký zpěvník" };
+type Site = keyof typeof siteNames;
 const route = useRoute(), router = useRouter();
 const german = getSetting().germanNotes;
 
@@ -25,7 +26,8 @@ const query = ref(String(route.query.q ?? ""));
 const searched = ref("");
 const state = ref<"start" | "busy" | "done" | "failed">("start");
 const results = ref<Result[]>([]);
-const problems = ref<string[]>([]);
+const problem = ref("");
+const site = ref<Site>("akordy");
 
 const picked = ref<Result | null>(null);
 const song = ref<Song | null>(null);
@@ -33,39 +35,52 @@ const songId = ref<string>();
 const songError = ref("");
 const saving = ref(false);
 
-// Freetar can run next to Guitarstack. Its songs have a button that brings them here.
-const freetar = ref<string | null>(null);
-const freetarURL = computed(() => freetar.value && (searched.value ? `${freetar.value}/search?${new URLSearchParams({ search_term: searched.value })}` : freetar.value));
+// The first one is the main one, which Enter uses. Ultimate Guitar and Songsterr allow no searches
+// by other programs, so their own pages open. A Freetar that runs next to Guitarstack takes the
+// place of Ultimate Guitar. Undefined until the server has said whether there is one.
+const freetar = ref<string | null>();
+const providers = computed(() => [
+    freetar.value
+        ? { name: "Freetar", open: (q: string) => `${freetar.value}/search?${new URLSearchParams({ search_term: q })}` }
+        : { name: "Ultimate Guitar", open: (q: string) => `https://www.ultimate-guitar.com/search.php?${new URLSearchParams({ search_type: "title", value: q })}` },
+    { name: "Songsterr", open: (q: string) => `https://www.songsterr.com/?${new URLSearchParams({ pattern: q })}` },
+    { name: siteNames.akordy, site: "akordy" as const },
+    { name: siteNames.velky, site: "velky" as const },
+]);
+const input = useTemplateRef("input");
 
-const elsewhere = computed(() => {
-    const q = encodeURIComponent(searched.value);
-    return [
-        { name: "Ultimate Guitar", url: `https://www.ultimate-guitar.com/search.php?search_type=title&value=${q}` },
-        { name: "Songsterr", url: `https://www.songsterr.com/?pattern=${q}` },
-    ];
-});
-
-async function search() {
+function searchOn(provider: typeof providers.value[number]) {
     const q = query.value.trim();
     if (!q) {
-        return;
+        input.value?.focus();
+    } else if ("open" in provider) {
+        open(provider.open!(q), "_blank", "noopener");
+    } else {
+        search(provider.site!, q);
     }
-    router.replace({ query: { q } });
+}
+
+async function search(from: Site, q: string) {
+    router.replace({ query: { q, site: from } });
     searched.value = q;
+    site.value = from;
     state.value = "busy";
+    problem.value = "";
+    results.value = [];
     picked.value = song.value = null;
+    // A newer search may start while this one runs
+    const current = () => searched.value === q && site.value === from;
     try {
-        const answer = await api<{ results: Result[]; problems: string[] }>(`/find?${new URLSearchParams({ q })}`);
-        // A newer search may have started while this one was running
-        if (searched.value === q) {
+        const answer = await api<{ results: Result[] }>(`/find?${new URLSearchParams({ q, site: from })}`);
+        if (current()) {
             results.value = answer.results;
-            problems.value = answer.problems;
             state.value = "done";
         }
     } catch (e) {
-        problems.value = [message(e)];
-        results.value = [];
-        state.value = "failed";
+        if (current()) {
+            problem.value = message(e);
+            state.value = "failed";
+        }
     }
 }
 
@@ -100,55 +115,49 @@ async function save() {
 }
 
 onMounted(() => {
-    search();
-    // Without an answer there is just no link
-    api<{ freetar: string | null }>("/find/options").then((o) => freetar.value = o.freetar, () => {});
+    const from = String(route.query.site ?? "");
+    if (query.value && Object.hasOwn(siteNames, from)) {
+        search(from as Site, query.value);
+    }
+    api<{ freetar: string | null }>("/find/options").then((o) => freetar.value = o.freetar, () => freetar.value = null);
 });
 </script>
 
 <template>
     <main class="page">
-        <form role="search" @submit.prevent="search">
+        <form role="search" @submit.prevent="freetar !== undefined && searchOn(providers[0])">
             <label for="find">Song or artist</label>
-            <div class="field">
-                <input id="find" v-model="query" type="search" autocomplete="off" enterkeyhint="search" :autofocus="!route.query.q">
-                <button class="btn btn-secondary" type="submit">Find</button>
+            <input id="find" ref="input" v-model="query" type="search" autocomplete="off" enterkeyhint="search" :autofocus="!route.query.q">
+            <div class="ways" role="group" aria-labelledby="search-on">
+                <span id="search-on">Search on</span>
+                <template v-if="freetar !== undefined">
+                    <button v-for="(p, i) in providers" :key="p.name" :type="i ? 'button' : 'submit'" class="btn" :class="i ? 'btn-secondary' : 'btn-primary'"
+                        @click="i && searchOn(p)">{{ p.name }}</button>
+                </template>
             </div>
+            <p class="quiet">
+                <template v-if="freetar">Freetar and Songsterr open in a new tab. In Freetar, press “Save to Guitarstack” on the song you want.</template>
+                <template v-else-if="freetar === null">Ultimate Guitar and Songsterr open in a new tab.</template>
+                You can <router-link to="/songs/new">paste a song</router-link> from any site.
+            </p>
         </form>
 
-        <p v-if="state === 'start'" class="quiet start">
-            Searches Akordy and Velký zpěvník for chords. You can also <router-link to="/songs/new">paste a song</router-link> from any other site.
-        </p>
-
-        <div v-else class="split" :class="{ picked }">
+        <div v-if="state !== 'start'" class="split" :class="{ picked }">
             <section class="list-side" aria-label="Results">
                 <p role="status" class="quiet">
-                    <template v-if="state === 'busy'">Searching for “{{ searched }}”</template>
-                    <template v-else-if="results.length">{{ results.length }} {{ results.length === 1 ? "result" : "results" }} for “{{ searched }}”</template>
-                    <template v-else-if="state === 'done' && !problems.length">No chords found for “{{ searched }}”. Check the spelling or try only the title.</template>
+                    <template v-if="state === 'busy'">Searching {{ siteNames[site] }} for “{{ searched }}”</template>
+                    <template v-else-if="results.length">{{ results.length }} {{ results.length === 1 ? "result" : "results" }} on {{ siteNames[site] }} for “{{ searched }}”</template>
+                    <template v-else-if="state === 'done'">{{ siteNames[site] }} has no chords for “{{ searched }}”. Check the spelling or try only the title.</template>
                 </p>
-                <p v-for="problem in problems" :key="problem" role="alert">{{ problem }}</p>
+                <p v-if="problem" role="alert">{{ problem }}</p>
 
                 <ul v-if="state === 'done' && results.length" class="rows">
                     <li v-for="r in results" :key="r.site + r.path">
                         <button type="button" class="row-link" :aria-pressed="picked === r" @click="pick(r)">
                             <span class="what"><span class="title">{{ r.title }}</span><span class="quiet">{{ r.artist }}{{ r.version > 1 ? `, version ${r.version}` : "" }}</span></span>
-                            <span class="side">{{ siteNames[r.site] }}</span>
                         </button>
                     </li>
                 </ul>
-
-                <div v-if="state !== 'busy'" class="elsewhere">
-                    <h2>Not here, or looking for a tab?</h2>
-                    <template v-if="freetarURL">
-                        <a class="btn btn-secondary" :href="freetarURL" target="_blank" rel="noopener">Search Freetar</a>
-                        <p>Open the song there and press “Save to Guitarstack”.</p>
-                    </template>
-                    <p>
-                        {{ freetarURL ? "Or open" : "Open" }} it on
-                        <template v-for="(site, i) in elsewhere" :key="site.name">{{ i ? " or " : "" }}<a :href="site.url" target="_blank" rel="noopener">{{ site.name }}</a></template>, copy the text and <router-link to="/songs/new">paste it here</router-link>.
-                    </p>
-                </div>
             </section>
 
             <article v-if="picked" class="song-side" aria-label="Preview">
@@ -176,21 +185,15 @@ onMounted(() => {
 
 <style scoped lang="scss">
 form {
-    margin-bottom: 32px;
+    margin-bottom: 40px;
 
     label {
         margin-bottom: 6px;
         font-weight: 500;
     }
 
-    .field {
-        display: flex;
-        gap: 8px;
-    }
-
     input {
-        flex: 1;
-        min-width: 0;
+        width: 100%;
         min-height: 60px;
         padding: 0 16px;
         border: 2px solid var(--text);
@@ -202,28 +205,26 @@ form {
         font-weight: 700;
     }
 
-    .btn {
-        min-width: 84px;
-        font-size: 1.1rem;
+    p {
+        margin: 12px 0 0;
     }
 }
 
-.start {
-    max-width: 60ch;
-}
+.ways {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    margin-top: 12px;
 
-.elsewhere {
-    margin-top: 32px;
-
-    .btn {
-        margin: 4px 0 8px;
+    span {
+        margin-right: 4px;
     }
 
-    h2 {
-        margin: 0 0 4px;
-        font-family: inherit;
-        font-size: 1em;
-        font-weight: 600;
+    .btn {
+        min-height: 48px;
+        padding-inline: 20px;
     }
 }
 

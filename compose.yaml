@@ -1,3 +1,4 @@
+# Guitarstack with Freetar, the recommended setup. compose.no-freetar.yaml goes without it.
 name: guitarstack
 
 services:
@@ -8,7 +9,7 @@ services:
         environment:
             TZ: ${TZ:-UTC}
             PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
-            FREETAR_URL: ${FREETAR_URL:-}
+            FREETAR_URL: ${FREETAR_URL:-http://localhost:8083}
             OIDC_ISSUER: ${OIDC_ISSUER:-}
             OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
             OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc
@@ -21,11 +22,9 @@ services:
         ports:
             - "${BIND:-127.0.0.1}:${PORT:-8080}:47777"
 
-    # Runs when COMPOSE_PROFILES contains "freetar"
+    # Our fork of Freetar, with the button that saves to Guitarstack
     freetar:
-        profiles: [freetar]
         image: ghcr.io/dmnerd/freetar:${FREETAR_VERSION:-0.24.0-2}
-        build: https://github.com/DMNerd/freetar.git#single-app
         restart: unless-stopped
         read_only: true
         tmpfs: [/tmp]

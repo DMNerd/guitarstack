@@ -576,7 +576,7 @@ export default defineComponent({
 <template>
     <div class="my-container container" v-if="!isLoading">
         <div class="mt-4 mb-4">
-            <router-link :to="`/tab/${tab.id}`" class="btn btn-primary">
+            <router-link :to="`/tab/${tab.id}`" class="btn btn-secondary">
                 <font-awesome-icon :icon='["fas", "arrow-left"]' />
                 Back to Tab
             </router-link>

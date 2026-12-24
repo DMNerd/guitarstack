@@ -2,7 +2,8 @@
 
 Find songs, keep your chord sheets and play tabs in one app on your own server.
 
-- **Find** searches [Akordy](https://akordy.kytary.cz/) and [Velký zpěvník](https://www.velkyzpevnik.cz/) and shows the chords. Songs from any other site can be pasted as text.
+- **Find** searches Ultimate Guitar (or your own Freetar), Songsterr, [Akordy](https://akordy.kytary.cz/) and [Velký zpěvník](https://www.velkyzpevnik.cz/). The two Czech sites show their chords right
+  in the app; the others open in a new tab. Songs from any site can be pasted as text.
 - **Songs** keeps chord sheets, with key changes, text size, scrolling and Czech note names (H and B).
 - **Tabs** plays Guitar Pro and MusicXML files, and text tabs you paste.
 
@@ -11,6 +12,12 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
 ```bash
 cp .env.example .env
 docker compose up -d
+```
+
+This starts Guitarstack with Freetar. To go without Freetar:
+
+```bash
+docker compose -f compose.no-freetar.yaml up -d
 ```
 
 Open http://localhost:8080 and create your account. The first account is the only one that can register.
@@ -22,7 +29,12 @@ Both are strongly recommended, and Guitarstack works without them.
 ### Freetar
 
 [Our Freetar fork](https://github.com/DMNerd/freetar/tree/single-app) searches Ultimate Guitar. Its song pages get a **Save to Guitarstack** button, which opens the song on the paste page, ready to
-check and save. `.env.example` turns it on; remove its three lines to go without it.
+check and save.
+
+| File                      | Main search in Find | Getting a song                |
+| ------------------------- | ------------------- | ----------------------------- |
+| `compose.yaml`            | Freetar             | Press **Save to Guitarstack** |
+| `compose.no-freetar.yaml` | Ultimate Guitar     | Copy the song and paste it    |
 
 Freetar has no login, so put one in front before others can reach it.
 

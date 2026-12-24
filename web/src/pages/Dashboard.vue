@@ -16,7 +16,7 @@ onMounted(async () => {
     // Shared tabs and settings are the only pages without a login. The page inside may have sent
     // the visitor to the login already.
     if (!loggedIn.value && !/^\/(?:tab\/[^/]+$|settings|login)/.test(route.path) && !window.isDemo) {
-        router.replace({ path: "/login", query: route.path === "/" ? {} : { next: route.path } });
+        router.replace({ path: "/login", query: route.fullPath === "/" ? {} : { next: route.fullPath } });
     }
 });
 

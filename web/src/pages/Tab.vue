@@ -1820,7 +1820,7 @@ export default defineComponent({
             </p>
             <p v-if="tab.source" class="made">Made from a text tab. The timing is worked out from the spacing, so check it by ear.</p>
         </div>
-        <div class="key-signature badge bg-secondary" v-if="keySignature && setting.showKeySignature">
+        <div class="key-signature" v-if="keySignature && setting.showKeySignature">
             {{ keySignature }}
         </div>
         <div ref="bassTabContainer" v-pre></div>

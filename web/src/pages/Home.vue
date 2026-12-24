@@ -156,7 +156,7 @@ export default defineComponent({
             <section class="home-col-tablist" aria-label="All tabs">
                 <div class="tools">
                     <div class="search">
-                        <label for="tab-search">Search your tabs</label>
+                        <label for="tab-search">Search your tabs ({{ tabList.length }})</label>
                         <input id="tab-search" ref="searchInput" v-model="searchQuery" type="search" class="form-control" autocomplete="off">
                     </div>
                     <router-link class="btn btn-secondary" to="/new-tab">Upload files</router-link>

@@ -42,7 +42,7 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
         if (!query) {
             throw new Error("Type a song or an artist.");
         }
-        return { ...await search(query) };
+        return { results: await search(c.req.query("site") ?? "", query) };
     });
 
     // The address of a Freetar that runs next to Guitarstack, if there is one

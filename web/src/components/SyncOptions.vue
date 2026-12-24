@@ -59,7 +59,7 @@ export default defineComponent({
         <div v-if='syncMethodInternal === "simple"' class="mb-3">
             1st Bar Start Point (start at {{ simpleSyncSecond }} second)
 
-            <div class="my-2 text-info">
+            <div class="my-2 quiet">
                 Perfect for songs with a consistent tempo and the tab have a correct bpm.
             </div>
 
@@ -69,7 +69,7 @@ export default defineComponent({
         <div v-if='syncMethodInternal === "advanced"' class="mb-3">
             Advanced Sync Points
 
-            <div class="my-2 text-info">
+            <div class="my-2 quiet">
                 <p>
                     You can use this to sync the song bar by bar.
                 </p>
