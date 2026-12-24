@@ -20,6 +20,11 @@ app.use(createBootstrap());
 app.component("FontAwesomeIcon", FontAwesomeIcon);
 app.mount("#app");
 
+// Lets the app open without internet. While developing, the files change too often to be kept.
+if (import.meta.env.PROD && !window.isDemo) {
+    navigator.serviceWorker?.register("/service-worker.js").catch((e) => console.warn("The app can't be kept for offline use:", e));
+}
+
 function checkMobile() {
     if (window.innerWidth < 768) {
         document.documentElement.classList.add("mobile");

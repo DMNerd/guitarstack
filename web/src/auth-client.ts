@@ -5,7 +5,8 @@ export const authClient = createAuthClient({
     baseURL: baseURL,
 });
 
-export async function isLoggedIn() {
-    const session = await authClient.getSession();
-    return session.data !== null;
+/** Null when the server can't be asked. */
+export async function isLoggedIn(): Promise<boolean | null> {
+    const session = await authClient.getSession().catch(() => null);
+    return !session || session.error ? null : session.data !== null;
 }

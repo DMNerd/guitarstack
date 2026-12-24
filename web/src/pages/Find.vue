@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef } from "vue";
+import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { api, message, neighbours, songURL } from "../api.ts";
+import { api, message, neighbours, offline, songURL } from "../api.ts";
 import { getSetting } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
 
@@ -119,14 +119,17 @@ onMounted(() => {
     if (query.value && Object.hasOwn(siteNames, from)) {
         search(from as Site, query.value);
     }
-    neighbours().then((o) => freetar.value = o.freetar, () => freetar.value = null);
+    askNeighbours();
 });
+const askNeighbours = () => neighbours().then((o) => freetar.value = o.freetar, () => freetar.value = null);
+watch(offline, (now) => !now && askNeighbours());
 </script>
 
 <template>
     <main class="page">
         <h1 class="visually-hidden">Find a song</h1>
-        <form role="search" @submit.prevent="freetar !== undefined && searchOn(providers[0])">
+        <p v-if="offline">Finding new songs needs internet. <router-link to="/songs">Your saved songs</router-link> open without it.</p>
+        <form v-else role="search" @submit.prevent="freetar !== undefined && searchOn(providers[0])">
             <label for="find">Song or artist</label>
             <input id="find" ref="input" v-model="query" type="search" autocomplete="off" enterkeyhint="search" :autofocus="!route.query.q">
             <div class="ways" role="group" aria-labelledby="search-on">

@@ -1,4 +1,5 @@
 // Routes for finding songs and for the chord songbook. Everything here needs a login.
+import { createHash } from "node:crypto";
 import { Context, Hono } from "@hono/hono";
 import { parseChordPro, setYoutube } from "../shared/chordpro.ts";
 import { type SongParts, songParts } from "../shared/parts.ts";
@@ -46,6 +47,29 @@ async function library() {
         fav: Boolean((song && favs.get(song.id)) || tab?.fav),
         openedAt: [song && opened.get(song.id), tab?.lastAccessAt].filter(Boolean).sort().at(-1),
     })).sort((a, b) => a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist));
+}
+
+/**
+ * Everything a device keeps to show the songs without internet. The songs themselves are left out
+ * when the device has them already. Unlike opening a song, this leaves "Opened last" alone.
+ */
+async function copyFor(have?: string) {
+    const [songs, info] = await Promise.all([library(), listSongs()]);
+    const changed = new Map(info.map((s) => [s.id, s.changedAt]));
+    const withChords = songs.filter((s) => s.songId);
+    const stamp = createHash("sha256").update(JSON.stringify(withChords.map((s) => [s.songId, s.tabId, changed.get(s.songId!)]).sort())).digest("hex");
+    if (stamp === have) {
+        return { songs, stamp };
+    }
+    const sheets: Record<string, { content: string; tabId?: string }> = {};
+    for (const { songId, tabId } of withChords) {
+        // A song that is deleted right now is no reason to go without the others
+        const file = await getSongFile(songId!).catch(() => null);
+        if (file) {
+            sheets[songId!] = { content: file.content, tabId };
+        }
+    }
+    return { songs, stamp, sheets };
 }
 
 /** The tab for a song. One that was uploaded beats one made from text. */
@@ -123,6 +147,7 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
 
     // Everything in one list: chords, tabs, and songs that have both
     route("get", "/api/library", async () => ({ songs: await library() }));
+    route("get", "/api/library/copy", (c) => copyFor(c.req.query("have")));
     route("post", "/api/library/fav", async (c) => {
         const { songId, tabId, fav } = await c.req.json();
         // Both halves follow, so that the star stays right when one of them is deleted

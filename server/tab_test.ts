@@ -550,6 +550,31 @@ Deno.test("removeYoutube", async () => {
     assertEquals(config!.youtube.length, 0);
 });
 
+Deno.test("listing the tabs never sees or replaces a half-saved config", async () => {
+    const id = await createTab(new Uint8Array([1]), "gp", "Busy", "Someone", "busy.gp");
+    await addYoutube(id, "busy-video");
+    let saving = true;
+    const saves = (async () => {
+        for (let i = 0; i < 300; i++) {
+            await recordTabAccess(id);
+        }
+        saving = false;
+    })();
+    while (saving) {
+        assertEquals((await getAllTabs()).find((t) => t.id === id)?.title, "Busy");
+    }
+    await saves;
+    assertEquals((await getConfigJSON(id))?.youtube.map((v) => v.videoID), ["busy-video"]);
+    assertEquals([...Deno.readDirSync(path.join(tempDir, "tabs", id))].map((f) => f.name).sort(), ["config.json", "tab.gp"]);
+});
+
+Deno.test("a config that can't be read is left alone", async () => {
+    const id = await createTab(new Uint8Array([1]), "gp", "Broken", "Someone", "broken.gp");
+    await Deno.writeTextFile(getConfigJSONPath(id), '{ "tab": { "title": "Bro');
+    assertEquals((await getAllTabs()).some((t) => t.id === id), false);
+    assertEquals(await Deno.readTextFile(getConfigJSONPath(id)), '{ "tab": { "title": "Bro');
+});
+
 // Clean up
 Deno.test.afterAll(async () => {
     // close db

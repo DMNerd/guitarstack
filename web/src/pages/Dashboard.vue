@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { message, offline } from "../api.ts";
+import { generalError } from "../app.ts";
 import { authClient, isLoggedIn } from "../auth-client.ts";
+import { forget } from "../offline.ts";
 
 const route = useRoute(), router = useRouter();
 const loggedIn = ref<boolean | null>(null);
@@ -11,19 +14,27 @@ const places = [{ name: "Songs", to: "/songs" }, { name: "Find", to: "/find" }];
 const isHere = (to: string) => route.path.startsWith(to) || (to === "/songs" && /^\/(?:tab\/|new-tab)/.test(route.path));
 
 watch(route, () => fixedHeader.value = false);
-onMounted(async () => {
+async function checkLogin() {
     loggedIn.value = await isLoggedIn();
     // Shared tabs and settings are the only pages without a login. The page inside may have sent
     // the visitor to the login already.
-    if (!loggedIn.value && !/^\/(?:tab\/[^/]+$|settings|login)/.test(route.path) && !window.isDemo) {
+    if (loggedIn.value === false && !/^\/(?:tab\/[^/]+$|settings|login)/.test(route.path) && !window.isDemo) {
         // What stands behind the # can be a whole song. The paste page has kept it, and it must not reach the server.
         const next = route.fullPath.split("#")[0];
         router.replace({ path: "/login", query: next === "/songs" ? {} : { next } });
     }
-});
+}
+onMounted(checkLogin);
+watch(offline, (now) => !now && checkLogin());
 
 async function logOut() {
-    await authClient.signOut();
+    // First, so that the songs are gone even when the rest fails
+    await forget();
+    const answer = await authClient.signOut().catch((e) => ({ error: { message: message(e) } }));
+    if (answer.error) {
+        generalError(new Error("You're still logged in, because Guitarstack can't be reached. The songs saved on this device are gone. Try again when you're online."));
+        return;
+    }
     router.push("/login?out");
 }
 </script>
@@ -35,8 +46,9 @@ async function logOut() {
             <div class="top">
                 <router-link class="name" to="/">Guitarstack</router-link>
                 <div class="account">
+                    <span role="status">{{ offline ? "Offline" : "" }}</span>
                     <router-link to="/settings">Settings</router-link>
-                    <button v-if="loggedIn" type="button" @click="logOut">Log out</button>
+                    <button v-if="loggedIn && !offline" type="button" @click="logOut">Log out</button>
                     <router-link v-else-if="loggedIn === false" :to="{ path: '/login', query: { next: route.fullPath } }">Log in</router-link>
                 </div>
             </div>
@@ -140,6 +152,7 @@ nav {
     grid-column: 3;
     grid-row: 1;
     display: flex;
+    align-items: center;
     gap: 24px;
     padding: 0 32px;
 

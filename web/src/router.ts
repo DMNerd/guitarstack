@@ -8,11 +8,13 @@ import SongNew from "./pages/SongNew.vue";
 import SongEdit from "./pages/SongEdit.vue";
 import Register from "./pages/Register.vue";
 import Login from "./pages/Login.vue";
-import TabConfig from "./pages/TabConfig.vue";
 import Settings from "./pages/Settings.vue";
-import TabNew from "./pages/TabNew.vue";
+import { offline } from "./api.ts";
 
+// These need alphaTab, which is large, so it loads only with them
 const Tab = () => import("./pages/Tab.vue");
+const TabConfig = () => import("./pages/TabConfig.vue");
+const TabNew = () => import("./pages/TabNew.vue");
 
 const routes: RouteRecordRaw[] = [
     {
@@ -89,6 +91,14 @@ export const router = createRouter({
 
 router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} - Guitarstack` : "Guitarstack";
+});
+
+// The pages for tabs are not kept on the device
+router.onError((_, to) => {
+    if ((offline.value || !navigator.onLine) && to.path !== "/songs") {
+        offline.value = true;
+        router.replace("/songs");
+    }
 });
 
 // Demo mode navigation guard

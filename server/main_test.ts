@@ -225,6 +225,35 @@ Deno.test({
 });
 
 Deno.test({
+    name: "a device can keep a copy of the songs (HTTP)",
+    sanitizeOps: false,
+    sanitizeResources: false,
+    fn: async () => {
+        const headers = { ...await registerAndSignIn("test+ci@example.com"), "Content-Type": "application/json" };
+        const post = async (url: string, body: unknown) => await (await fetch(baseURL + url, { method: "POST", headers, body: JSON.stringify(body) })).json();
+        const copy = async (have = "") => await (await fetch(`${baseURL}/api/library/copy?have=${have}`, { headers })).json();
+
+        const { id } = await post("/api/songs", { content: "{title: Kept}\n{artist: Copy}\n\n[Am]la" });
+        const first = await copy();
+        assertEquals(first.sheets[id].content.includes("[Am]la"), true);
+        const entry = first.songs.find((s: { songId: string }) => s.songId === id);
+        assertEquals([entry.title, entry.openedAt], ["Kept", undefined]);
+
+        // Nothing new: only the list comes, and keeping a copy does not count as opening the songs
+        const same = await copy(first.stamp);
+        assertEquals([same.stamp, same.sheets, same.songs.length], [first.stamp, undefined, first.songs.length]);
+        assertEquals(same.songs.find((s: { songId: string }) => s.songId === id).openedAt, undefined);
+
+        await post(`/api/song/${encodeURIComponent(id)}`, { content: "{title: Kept}\n{artist: Copy}\n\n[C]da" });
+        assertEquals((await copy(first.stamp)).sheets[id].content.includes("[C]da"), true);
+
+        await (await fetch(`${baseURL}/api/song/${encodeURIComponent(id)}`, { method: "DELETE", headers })).body?.cancel();
+        assertEquals((await copy(first.stamp)).sheets[id], undefined);
+        assertEquals((await fetch(`${baseURL}/api/library/copy`)).status, 400);
+    },
+});
+
+Deno.test({
     name: "the address of Tuning Visualizer is given when it is a web address (HTTP)",
     sanitizeOps: false,
     sanitizeResources: false,

@@ -1,0 +1,93 @@
+import { expect, test } from "./fixtures.ts";
+import type { Page } from "./fixtures.ts";
+import { login, waitForDemoTab } from "./helpers.ts";
+
+const TITLE = "Kept for later";
+const songRow = (page: Page) => page.locator(".songs li").filter({ hasText: TITLE });
+
+/** Waits until the app and the songs are on the device. */
+async function kept(page: Page): Promise<void> {
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+        while (!await caches.match("/offline-songs.json") || !await caches.match("/")) {
+            await new Promise((r) => setTimeout(r, 100));
+        }
+    });
+}
+
+test.describe("without internet", () => {
+    test.use({ serviceWorkers: "allow" });
+    let id = "";
+
+    test.beforeEach(async ({ page, request }) => {
+        // Requests that fail are the point here
+        test.info().annotations.push({ type: "expect-errors" });
+        await waitForDemoTab(request);
+        await login(page);
+        const res = await page.request.post("/api/songs", { data: { content: `{title: ${TITLE}}\n{artist: Nobody}\n\n[Am]Down by the [G]water` } });
+        id = (await res.json()).id;
+        await page.goto("/songs");
+        await expect(songRow(page)).toBeVisible();
+        await kept(page);
+        // The first page was opened before the service worker took over
+        await page.reload();
+        await expect(songRow(page)).toBeVisible();
+    });
+
+    test.afterEach(async ({ page, context }) => {
+        await context.setOffline(false);
+        await page.request.delete(`/api/song/${encodeURIComponent(id)}`);
+    });
+
+    test("songs open, change key and scroll, and what needs internet is out of the way", async ({ page, context }) => {
+        await context.setOffline(true);
+        await page.goto("/");
+        await expect(page.locator("header").getByRole("status")).toHaveText("Offline");
+        await expect(page.getByRole("link", { name: "Write a song" })).toHaveCount(0);
+        await expect(page.locator(".away").first()).toContainText("Tab, needs internet");
+        await expect(page.getByRole("button", { name: `Favourite: ${TITLE}` })).toBeDisabled();
+
+        await songRow(page).getByRole("link").click();
+        await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+        await expect(page.getByText("water")).toBeVisible();
+        await page.getByRole("button", { name: "Key up" }).click();
+        await expect(page.getByRole("combobox", { name: "Key" })).toHaveValue("1");
+        await expect(page.getByText("Editing needs internet.")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Add a video" })).toHaveCount(0);
+
+        // Straight to the address of a song, as after closing the app
+        await page.reload();
+        await expect(page.getByText("water")).toBeVisible();
+        await page.goto("/find");
+        await expect(page.getByText("Finding new songs needs internet.")).toBeVisible();
+        await page.goto("/tab/1");
+        await expect(page).toHaveURL("/songs");
+    });
+
+    test("the offline state ends by itself, with the newest songs", async ({ page, context }) => {
+        // Changed elsewhere, after this device made its copy
+        await page.request.post(`/api/song/${encodeURIComponent(id)}`, { data: { content: `{title: ${TITLE}}\n\n[Am]Up on the [G]hill` } });
+        await context.setOffline(true);
+        await page.goto(`/songs/${encodeURIComponent(id)}`);
+        await expect(page.getByText("water")).toBeVisible();
+        await context.setOffline(false);
+        await expect(page.getByText("hill")).toBeVisible();
+        await expect(page.getByRole("link", { name: "Edit" })).toBeVisible();
+        await expect(page.locator("header").getByRole("status")).toHaveText("");
+    });
+
+    test("logging out removes the songs from the device", async ({ page, context }) => {
+        await page.goto("/settings");
+        await expect(page.getByText(/saved on this device and will open without internet/)).toBeVisible();
+        await page.getByRole("button", { name: "Log out" }).click();
+        await expect(page).toHaveURL(/\/login/);
+        expect(await page.evaluate(() => caches.has("guitarstack-songs"))).toBe(false);
+        await context.setOffline(true);
+        await page.goto("/songs");
+        await expect(page.getByRole("alert")).toContainText("can't be reached");
+        await expect(songRow(page)).toHaveCount(0);
+        // Needed to delete the song again
+        await context.setOffline(false);
+        await login(page);
+    });
+});
