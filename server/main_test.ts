@@ -225,6 +225,34 @@ Deno.test({
 });
 
 Deno.test({
+    name: "the address of Tuning Visualizer is given when it is a web address (HTTP)",
+    sanitizeOps: false,
+    sanitizeResources: false,
+    fn: async () => {
+        const headers = await registerAndSignIn("test+ci@example.com");
+        const given = async () => (await (await fetch(`${baseURL}/api/find/options`, { headers })).json()).tuningVisualizer;
+
+        Deno.env.delete("TUNING_VISUALIZER_URL");
+        assertEquals(await given(), null);
+        for (
+            const [value, address] of [
+                ["", null],
+                ["fretboard.example.com", null],
+                ["javascript:alert(1)", null],
+                ["ftp://fretboard.example.com", null],
+                ["https://fretboard.example.com/", "https://fretboard.example.com"],
+                ["http://localhost:4173/board/?v=1#x", "http://localhost:4173/board"],
+            ] as const
+        ) {
+            Deno.env.set("TUNING_VISUALIZER_URL", value);
+            assertEquals(await given(), address, value);
+        }
+        Deno.env.delete("TUNING_VISUALIZER_URL");
+        assertEquals((await fetch(`${baseURL}/api/find/options`)).status, 400);
+    },
+});
+
+Deno.test({
     name: "tab list with more than 10 tabs still returns last access times (HTTP)",
     sanitizeOps: false,
     sanitizeResources: false,

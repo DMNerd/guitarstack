@@ -26,6 +26,9 @@ export async function api<T>(path: string, body?: unknown, method = body === und
     throw new Error(data?.msg ?? `The server answered with error ${res.status}.`);
 }
 
+/** The addresses of the programs next to Guitarstack. */
+export const neighbours = () => api<{ freetar: string | null; tuningVisualizer: string | null }>("/find/options");
+
 /** A song in the list: chords, a tab, or both. */
 export interface Entry {
     title: string;

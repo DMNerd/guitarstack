@@ -70,6 +70,12 @@ export async function removeSongVideo(songId: string, videoID: string): Promise<
     });
 }
 
+/** An http or https address without a slash at the end. Anything else counts as not set. */
+function webAddress(text = ""): string | null {
+    const url = URL.parse(text.trim());
+    return url && /^https?:$/.test(url.protocol) ? (url.origin + url.pathname).replace(/\/+$/, "") : null;
+}
+
 export function addLibraryRoutes(app: Hono, fail: Fail) {
     const route = (method: "get" | "post" | "delete", url: string, answer: (c: Context) => Promise<Record<string, unknown>>) =>
         app[method](url, async (c) => {
@@ -89,8 +95,12 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
         return { results: await search(c.req.query("site") ?? "", query) };
     });
 
-    // The address of a Freetar that runs next to Guitarstack, if there is one
-    route("get", "/api/find/options", () => Promise.resolve({ freetar: Deno.env.get("FREETAR_URL")?.replace(/\/+$/, "") || null }));
+    // The addresses of a Freetar that runs next to Guitarstack and of a Tuning Visualizer, if there are any
+    route("get", "/api/find/options", () =>
+        Promise.resolve({
+            freetar: Deno.env.get("FREETAR_URL")?.replace(/\/+$/, "") || null,
+            tuningVisualizer: webAddress(Deno.env.get("TUNING_VISUALIZER_URL")),
+        }));
 
     route("get", "/api/find/song", async (c) => {
         const song = await getSong(c.req.query("site") ?? "", c.req.query("path") ?? "");
