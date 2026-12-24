@@ -428,19 +428,32 @@ export function setYoutube(content: string, id: string): string {
     return lines.join("\n");
 }
 
-/** The song's key, or its first chord when no key is given. */
+/** The notes of a chord without its sevenths and other colours, which would point a blues to another key. */
+function triad(root: string, quality: string): string[] {
+    const low = /^(?:dim|°|ø|o(?!mit))/.test(quality);
+    return [root, Note.transpose(root, low || MINOR.test(quality) ? "3m" : "3M"), Note.transpose(root, low || /b5/.test(quality) ? "5d" : "5P")];
+}
+
+/** The key the song names, or else a guess from all its chords, like "G" or "Em". */
 export function songKey(sheet: Sheet): string {
     if (sheet.key && isChord(sheet.key)) {
         return sheet.key;
     }
-    for (const s of sheet.sections) {
-        for (const l of s.lines) {
-            const part = l.kind === "words" && l.words.flat().find((p) => isChord(p.chord));
-            if (part) {
-                const m = CHORD.exec(part.chord)!;
-                return m[1] + (MINOR.test(m[2]) ? "m" : "");
-            }
-        }
+    const chords = sheet.sections.flatMap((s) => s.lines).flatMap((l) => l.kind === "words" ? l.words.flat() : [])
+        .map((p) => CHORD.exec(p.chord.replace(/^[()]+|[()]+$/g, ""))).filter((m) => m !== null);
+    if (!chords.length) {
+        return "";
     }
-    return "";
+    const names = chords.map((m) => m[1] + (MINOR.test(m[2]) ? "m" : ""));
+    // One or two chords fit too many keys
+    const best = new Set(names).size > 2 ? Key.detect(chords.flatMap((m) => triad(m[1], m[2])))[0] : undefined;
+    if (!best) {
+        return names[0];
+    }
+    // A key and its relative share their notes: the one the song starts and ends on is home
+    const relative = best.type === "major" ? Note.transpose(best.tonic, "6M") + "m" : Note.transpose(best.tonic, "3m");
+    const same = (a: string, b: string) => a.endsWith("m") === b.endsWith("m") && Note.chroma(a.replace("m", "")) === Note.chroma(b.replace("m", ""));
+    const key = same(names[0], relative) && same(names.at(-1)!, relative) ? relative : best.tonic + (best.type === "minor" ? "m" : "");
+    // Spelled as in the song: F# stays F#
+    return names.find((n) => same(n, key)) ?? key;
 }

@@ -74,3 +74,16 @@ Deno.test("a repeated chorus has the name and the lines of the chorus", () => {
     const none = parseChordPro("{chorus}").sections[0].lines[0];
     assert.ok(none.kind === "chorus" && none.text === "Chorus" && !none.lines.length);
 });
+
+Deno.test("guesses the key from all the chords", () => {
+    const key = (chords: string, head = "") => songKey(parseChordPro(head + chords.split(" ").map((c) => `[${c}]la`).join(" ")));
+    assert.equal(key("Dm Bb F C Dm Bb F C"), "F");
+    assert.equal(key("Em C G D Em C G D Em"), "Em");
+    assert.equal(key("Am Dm E7 Am"), "Am");
+    assert.equal(key("A7 D7 A7 E7 D7 A7"), "A");
+    assert.equal(key("F# B C# F#"), "F#");
+    assert.equal(key("Gb Cb Db Gb"), "Gb");
+    assert.equal(key("Hmi G D A Hmi"), "Bm");
+    assert.deepEqual([key("G C"), key("(Am) (F)"), key("la")], ["G", "Am", ""]);
+    assert.equal(key("Dm Bb F C", "{key: Dm}\n"), "Dm");
+});
