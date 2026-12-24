@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { login, waitForDemoTab } from "./helpers.ts";
+import { ADMIN_EMAIL, ADMIN_PASSWORD, login, waitForDemoTab } from "./helpers.ts";
 
 test.describe("find", () => {
     for (
@@ -15,7 +15,7 @@ test.describe("find", () => {
             await page.route("**/api/find/options", (route) => route.fulfill({ json: { ok: true, freetar } }));
             // Nothing is sent to the site itself
             await context.route(/ultimate-guitar\.com|freetar\.test/, (route) => route.fulfill({ contentType: "text/html", body: "" }));
-            await page.goto("/");
+            await page.goto("/find");
 
             await expect(page.getByRole("button", { name })).toBeVisible();
             await page.getByLabel("Song or artist").fill("amazing grace");
@@ -69,5 +69,55 @@ test.describe("find", () => {
         await expect(page).toHaveURL(/\/tab\/\d+$/);
         await paste(page, "Saved Apart", chords);
         await switchBothWays(page, "Saved Apart");
+    });
+
+    test("a video added to the chords is there for the tab too", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await page.route(/youtube(-nocookie)?\.com/, (route) => route.fulfill({ contentType: "text/html", body: "" }));
+        await paste(page, "With Video", `[Intro]\n${staff}\n\n${chords}`);
+        await page.getByRole("button", { name: "Add a video" }).click();
+        await expect(page.getByRole("link", { name: "Search YouTube" })).toHaveAttribute("href", "https://www.youtube.com/results?search_query=Traditional+With+Video");
+        await page.getByLabel("YouTube link").fill("https://example.com/watch?v=M7lc1UVf-VE");
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(page.getByRole("alert")).toHaveText("This is not a link to a YouTube video.");
+        await page.getByLabel("YouTube link").fill("https://youtu.be/M7lc1UVf-VE?si=x");
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(page.getByTitle("YouTube video")).toHaveAttribute("src", /embed\/M7lc1UVf-VE/);
+
+        await page.getByRole("navigation", { name: "Parts of this song" }).getByRole("link", { name: "Tab" }).click();
+        await page.getByRole("button", { name: "Audio" }).click();
+        await expect(page.getByRole("button", { name: "Youtube: M7lc1UVf-VE" })).toBeVisible();
+
+        await paste(page, "Without Video", chords);
+        await expect(page.getByRole("button", { name: "Add a video" })).toBeVisible();
+    });
+
+    test("a song handed over survives the login", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await page.goto(`/songs/new#text=${encodeURIComponent("Title: Before Login\nArtist: Traditional\n\nG        C\nla la la la la")}`);
+        await expect(page).toHaveURL("/login?next=/songs/new");
+        await page.getByLabel("Email").fill(ADMIN_EMAIL);
+        await page.getByLabel("Password").fill(ADMIN_PASSWORD);
+        await page.getByRole("button", { name: "Log in", exact: true }).click();
+        await expect(page.getByLabel("Title")).toHaveValue("Before Login");
+    });
+
+    test("the key can be picked, stepped and put back", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await paste(page, "Any Key", chords);
+        const key = page.locator("#song-key"), first = page.locator(".chord").first();
+        await expect(key.locator("option")).toHaveCount(12);
+        await key.selectOption("A");
+        await expect(first).toHaveText(/^A\s*$/);
+        await page.getByRole("button", { name: "Key up" }).click();
+        await expect(first).toHaveText(/^Bb\s*$/);
+        await page.reload();
+        await expect(first).toHaveText(/^Bb\s*$/);
+        await page.getByRole("button", { name: "Back to G" }).click();
+        await expect(first).toHaveText(/^G\s*$/);
+        await page.getByRole("button", { name: "Key down" }).click();
+        await expect(first).toHaveText(/^(F#|Gb)\s*$/);
     });
 });

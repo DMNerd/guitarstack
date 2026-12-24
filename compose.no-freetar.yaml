@@ -4,7 +4,7 @@ name: guitarstack
 
 services:
     guitarstack:
-        image: ghcr.io/dmnerd/guitarstack:${GUITARSTACK_VERSION:-0.3.0}
+        image: ghcr.io/dmnerd/guitarstack:${GUITARSTACK_VERSION:-0.4.0}
         build: .
         restart: unless-stopped
         environment:

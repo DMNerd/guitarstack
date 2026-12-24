@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 Deno.env.set("DATA_DIR", Deno.env.get("DATA_DIR") ?? await Deno.makeTempDir());
-const { createSong, deleteSong, getSongFile, listSongs, sameSong, songDir, updateSong } = await import("./songs.ts");
+const { createSong, deleteSong, getSongFile, listSongs, pairUp, sameSong, songDir, updateSong } = await import("./songs.ts");
 const { toUser } = await import("./oidc.ts");
 
 Deno.test("songs are plain files that can be added, changed and removed", async () => {
@@ -16,6 +16,20 @@ Deno.test("songs are plain files that can be added, changed and removed", async 
     await assert.rejects(getSongFile(id), /Song not found/);
     assert.ok([...Deno.readDirSync(`${songDir}/deleted`)].some((f) => f.name.startsWith(id)));
     await deleteSong(second);
+});
+
+Deno.test("a song's video also belongs to its tab", async () => {
+    const { removeSongVideo, videosOf } = await import("./library.ts");
+    const id = await createSong("{title: Video}\n{x_youtube: https://youtu.be/M7lc1UVf-VE}\n\n[Am]la");
+    const synced = [{ videoID: "M7lc1UVf-VE", syncMethod: "simple" as const, simpleSync: 1500, advancedSync: "" }];
+    assert.deepEqual((await videosOf([], id)).map((v) => v.videoID), ["M7lc1UVf-VE"]);
+    assert.equal(await videosOf(synced, id), synced);
+    assert.deepEqual(await videosOf([]), []);
+    await removeSongVideo(id, "aaaaaaaaaaa");
+    assert.equal((await videosOf([], id)).length, 1);
+    await removeSongVideo(id, "M7lc1UVf-VE");
+    assert.equal((await videosOf([], id)).length, 0);
+    await deleteSong(id);
 });
 
 Deno.test("bad names and empty songs are refused", async () => {
@@ -47,6 +61,17 @@ Deno.test("sign-in lets in only the allowed groups", () => {
     assert.equal(toUser(profile, [])?.id, "1");
     assert.equal(toUser(profile, ["admins"]), null);
     assert.equal(toUser({ ...profile, email: undefined }, []), null);
+});
+
+Deno.test("the list holds chords and tabs once each", () => {
+    const songs = [{ title: "Both", artist: "A" }, { title: "Only chords", artist: "A" }];
+    const text = { title: "Both", artist: "A", source: "text" }, uploaded = { title: "Both", artist: "A" }, alone = { title: "Only tab", artist: "B" };
+    assert.deepEqual(pairUp(songs, [text, uploaded, alone]), [
+        { song: songs[0], tab: uploaded },
+        { song: songs[1], tab: undefined },
+        { tab: text },
+        { tab: alone },
+    ]);
 });
 
 Deno.test("pairs a song with an entry that lacks the artist", () => {

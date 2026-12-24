@@ -200,6 +200,31 @@ Deno.test({
 });
 
 Deno.test({
+    name: "one list holds chords and tabs, with favourites and what was opened (HTTP)",
+    sanitizeOps: false,
+    sanitizeResources: false,
+    fn: async () => {
+        const headers = { ...await registerAndSignIn("test+ci@example.com"), "Content-Type": "application/json" };
+        const post = async (url: string, body: unknown) => await (await fetch(baseURL + url, { method: "POST", headers, body: JSON.stringify(body) })).json();
+        const list = async () => (await (await fetch(`${baseURL}/api/library`, { headers })).json()).songs.filter((s: { artist: string }) => s.artist === "Library");
+
+        const tabId = await createTab(new Uint8Array([1, 2, 3]), "gp", "Both", "Library", "both.gp");
+        const { id: songId } = await post("/api/songs", { content: "{title: Both}\n{artist: Library}\n\n[Am]la" });
+        assertEquals(await list(), [{ title: "Both", artist: "Library", key: "Am", songId, tabId, fav: false }]);
+
+        await post("/api/library/fav", { songId, tabId, fav: true });
+        await (await fetch(`${baseURL}/api/song/${encodeURIComponent(songId)}`, { headers })).body?.cancel();
+        const [both] = await list();
+        assertEquals([both.fav, typeof both.openedAt], [true, "string"]);
+
+        // The tab stays, and so does its star
+        await (await fetch(`${baseURL}/api/song/${encodeURIComponent(songId)}`, { method: "DELETE", headers })).body?.cancel();
+        assertEquals(await list(), [{ title: "Both", artist: "Library", tabId, fav: true }]);
+        assertEquals((await fetch(`${baseURL}/api/library`)).status, 400);
+    },
+});
+
+Deno.test({
     name: "tab list with more than 10 tabs still returns last access times (HTTP)",
     sanitizeOps: false,
     sanitizeResources: false,

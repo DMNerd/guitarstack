@@ -4,6 +4,7 @@ import { baseURL, checkFetch, convertAlphaTexSyncPoint, generalError } from "../
 import { notify } from "@kyvg/vue3-notification";
 import Vue3Dropzone from "@jaxtheprime/vue3-dropzone";
 import { supportedAudioFormatCommaString, supportedFormatCommaString } from "../../../shared/common.ts";
+import { youtubeID, youtubeSearch } from "../../../shared/youtube.ts";
 import SyncOptions from "../components/SyncOptions.vue";
 import { FontAwesomeIcon } from "../icon.ts";
 
@@ -59,6 +60,7 @@ export default defineComponent({
         this.stopSeparatePolling();
     },
     methods: {
+        youtubeSearch,
         async load() {
             this.isLoading = true;
             try {
@@ -103,21 +105,22 @@ export default defineComponent({
                 generalError(e);
             }
         },
+        async deleteTab() {
+            if (!confirm(`Delete the tab “${this.tab.title}”? It moves to the deleted folder on the server.`)) {
+                return;
+            }
+            try {
+                await checkFetch(await fetch(baseURL + `/api/tab/${this.tab.id}`, { method: "DELETE", credentials: "include" }));
+                this.$router.push("/songs");
+            } catch (e) {
+                generalError(e);
+            }
+        },
         async addYoutube() {
             try {
-                // Validate URL
-                const url = this.youtubeURL;
-
-                const obj = new URL(url);
-
-                if (obj.hostname !== "www.youtube.com" && obj.hostname !== "music.youtube.com") {
-                    throw new Error("Invalid YouTube URL");
-                }
-
-                // Get ?v
-                const videoID = obj.searchParams.get("v");
+                const videoID = youtubeID(this.youtubeURL);
                 if (!videoID) {
-                    throw new Error("Invalid YouTube URL, no ?v= params?");
+                    throw new Error("This is not a link to a YouTube video.");
                 }
 
                 // Send to api (/tab/:id/youtube)
@@ -631,6 +634,7 @@ export default defineComponent({
 
                 <!-- Save -->
                 <button type="submit" class="btn btn-primary me-2" @click.prevent="submitInfo()">Save</button>
+                <button type="button" class="btn btn-danger" @click="deleteTab">Delete tab</button>
             </form>
         </div>
 
@@ -649,6 +653,7 @@ export default defineComponent({
                     <input type="text" class="form-control" id="basic-url" placeholder="" v-model="youtubeURL">
                     <button class="btn btn-primary" type="button" @click.prevent="addYoutube()">Add</button>
                 </div>
+                <a class="btn btn-secondary mt-2" :href="youtubeSearch(tab)" target="_blank" rel="noopener">Search YouTube</a>
             </div>
 
             <div class="mb-4">

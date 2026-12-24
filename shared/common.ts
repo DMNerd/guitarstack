@@ -164,3 +164,12 @@ export function isGuitarOrBass(program: number) {
         program == 86 || // Lead 7 (fifths), do not know why but used in some tabs
         program == 87; // Lead 8 (bass + lead), since the name contains "bass", I also add it here
 }
+
+/**
+ * Where single sign-on should return to. The login library refuses addresses with a "#" or with
+ * escaped letters in the path, as in /songs/My%20song, so the login page passes them on.
+ */
+export function returnAddress(next: string): string {
+    const escaped = encodeURIComponent(next.split("#")[0]).replace(/[!'()*~]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+    return `/login?next=${escaped}`;
+}

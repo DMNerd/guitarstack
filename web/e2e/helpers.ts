@@ -15,14 +15,14 @@ export const ADMIN_PASSWORD = "e2e-admin-password";
  * Log in as the e2e admin account through the real login UI.
  */
 export async function login(page: Page): Promise<void> {
-    await page.goto("/login?next=/tabs");
+    await page.goto("/login");
     await page.fill("#email", ADMIN_EMAIL);
     await page.fill("#password", ADMIN_PASSWORD);
     await page.click('button[type="submit"]');
-    await page.waitForURL("/tabs");
+    await page.waitForURL("/songs");
     // Wait for the home page fetches to finish so a later goto() does not
     // abort them (aborted fetches surface as console errors on webkit/firefox).
-    await page.waitForSelector(".home-col-tablist");
+    await page.waitForSelector(".songs .row-link");
 }
 
 /**

@@ -73,8 +73,8 @@ async function save() {
                 </div>
                 <p v-if="read.text" role="status" class="found">
                     <template v-if="parts.chords && parts.tab">Has chords and a tab. You can switch between them on the song's page.</template>
-                    <template v-else-if="parts.tab">This is a tab. It goes to Tabs, where you can play it.</template>
-                    <template v-else>This is a chord sheet. It goes to Songs.</template>
+                    <template v-else-if="parts.tab">This is a tab. You can play it once it is saved.</template>
+                    <template v-else>This is a chord sheet.</template>
                     <template v-if="parts.tab"> A text tab doesn't say how long notes last, so the timing is worked out from the spacing.</template>
                 </p>
                 <p v-if="error" role="alert">{{ error }}</p>

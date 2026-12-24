@@ -1,5 +1,6 @@
 // Signs in through a small stand-in for Authelia, from the login button to a library request.
 import assert from "node:assert/strict";
+import { returnAddress } from "../shared/common.ts";
 
 let groups = ["music"];
 const provider = Deno.serve({ port: 47791, hostname: "127.0.0.1", onListen: () => {} }, async (req) => {
@@ -51,7 +52,7 @@ for (let i = 0; i < 100 && !await fetch(`${base}/api/login-options`).then((r) =>
 }
 
 /** Follows redirects like a browser and keeps the app's cookies. */
-async function signIn(): Promise<{ cookies: Map<string, string>; end: URL }> {
+async function signIn(callbackURL = "/"): Promise<{ cookies: Map<string, string>; end: URL }> {
     const cookies = new Map<string, string>();
     const send = async (url: string | URL, init: RequestInit = {}) => {
         const res = await fetch(url, { ...init, redirect: "manual", headers: { Origin: base, Cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join("; "), ...init.headers } });
@@ -64,7 +65,7 @@ async function signIn(): Promise<{ cookies: Map<string, string>; end: URL }> {
     const start = await send(`${base}/api/auth/sign-in/oauth2`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ providerId: "oidc", callbackURL: "/", errorCallbackURL: "/login" }),
+        body: JSON.stringify({ providerId: "oidc", callbackURL, errorCallbackURL: "/login" }),
     });
     let next = (await start.json()).url as string;
     for (let i = 0; i < 6; i++) {
@@ -109,6 +110,14 @@ Deno.test({
                 assert.equal(end.href, `${base}/`);
                 assert.equal((await songs(cookies)).ok, true);
             }
+        });
+        await t.step("leads back to any page", async () => {
+            for (const page of ["/songs/Some%20One%20-%20It's%20a%20Song!%20(2)", "/find?q=la la&site=akordy", "/songs/R%C5%AF%C5%BEe~*"]) {
+                const { end } = await signIn(returnAddress(page));
+                assert.deepEqual([end.pathname, end.searchParams.get("next")], ["/login", page]);
+            }
+            // A song handed over behind the # stays in the browser
+            assert.equal(returnAddress("/songs/new#text=la%20la"), "/login?next=%2Fsongs%2Fnew");
         });
         closeServer();
         await provider.shutdown();

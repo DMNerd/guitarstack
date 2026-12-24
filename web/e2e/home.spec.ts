@@ -5,187 +5,96 @@ import { login, TAB_ID, waitForDemoTab } from "./helpers.ts";
 const DEMO_TAB_TITLE = "When the Saints Go Marching In";
 const BACKING_TRACK_TITLE = "Backing Track Test";
 
-interface MockTab {
-    id: string;
+interface Entry {
     title: string;
     artist: string;
+    songId?: string;
+    tabId?: string;
+    key?: string;
     fav?: boolean;
-    lastAccessAt?: string | null;
+    openedAt?: string;
 }
 
-/**
- * Intercept /api/tabs and respond with a controlled tab list, so column
- * visibility (recent / fav) can be asserted deterministically regardless of
- * what other e2e tests did to the shared server state.
- */
-async function mockTabs(page: Page, tabs: MockTab[]): Promise<void> {
-    await page.route("**/api/tabs", (route) => {
-        route.fulfill({
-            contentType: "application/json",
-            body: JSON.stringify({ ok: true, tabs }),
-        });
+/** Answers with a fixed list, whatever the other tests did on the shared server. */
+async function mockList(page: Page, songs: Entry[]): Promise<void> {
+    await page.route("**/api/library", (route) => route.fulfill({ json: { ok: true, songs } }));
+}
+
+const rows = (page: Page) => page.locator(".songs li");
+const show = (page: Page, name: string) => page.getByRole("group", { name: "Show" }).getByRole("button", { name }).click();
+
+test.describe("song list", () => {
+    test.beforeEach(async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
     });
-}
 
-test.describe("home page columns", () => {
-    test("handles a tabs API error without crashing", async ({ page, request }) => {
+    test("songs come first, and old addresses still work", async ({ page }) => {
+        await page.goto("/");
+        await expect(page).toHaveURL("/songs");
+        await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Songs", "Find"]);
+        await page.goto("/tabs");
+        await expect(page).toHaveURL("/songs");
+        await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Find" }).click();
+        await expect(page.getByLabel("Song or artist")).toBeVisible();
+    });
+
+    test("shows an error from the server", async ({ page }) => {
         test.info().annotations.push({ type: "expect-errors" });
-        await waitForDemoTab(request);
-        await login(page);
-
-        // Simulate the server returning an error body without a `tabs` array
-        // (e.g. an expired session). The page must not throw on the
-        // computed properties that call tabList.filter().
-        await page.route("**/api/tabs", (route) => {
-            route.fulfill({
-                contentType: "application/json",
-                body: JSON.stringify({ ok: false, msg: "Not logged in" }),
-            });
-        });
-
-        await page.goto("/tabs");
-        await expect(page.locator(".home-col-tablist")).toBeVisible();
-        await expect(page.locator(".tab-item")).toHaveCount(0);
+        await page.route("**/api/library", (route) => route.fulfill({ status: 400, json: { ok: false, msg: "No list today" } }));
+        await page.goto("/songs");
+        await expect(page.getByRole("alert")).toHaveText("No list today");
+        await expect(rows(page)).toHaveCount(0);
     });
 
-    test("tab list shows all tabs and search filters them", async ({ page, request }) => {
-        await waitForDemoTab(request);
-        await login(page);
-        await page.goto("/tabs");
-
-        // The tab list column contains every tab
-        const tabList = page.locator(".home-col-tablist");
-        await expect(tabList.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
-        await expect(tabList.locator(".tab-item", { hasText: BACKING_TRACK_TITLE })).toBeVisible();
-
-        // Search filters the list
-        await page.getByLabel("Search your tabs").fill("Saints");
-        await expect(tabList.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
-        await expect(tabList.locator(".tab-item", { hasText: BACKING_TRACK_TITLE })).toHaveCount(0);
+    test("search looks through chords and tabs", async ({ page }) => {
+        await expect(rows(page).filter({ hasText: DEMO_TAB_TITLE })).toBeVisible();
+        await expect(rows(page).filter({ hasText: BACKING_TRACK_TITLE })).toBeVisible();
+        await page.getByLabel("Search your songs").fill("Saints");
+        await expect(rows(page).filter({ hasText: DEMO_TAB_TITLE })).toBeVisible();
+        await expect(rows(page).filter({ hasText: BACKING_TRACK_TITLE })).toHaveCount(0);
     });
 
-    test("empty recent and empty fav -> columns show an empty message", async ({ page, request }) => {
-        await waitForDemoTab(request);
-        await login(page);
-        await mockTabs(page, [
-            { id: "1", title: DEMO_TAB_TITLE, artist: "Traditional", fav: false, lastAccessAt: null },
-            { id: "2", title: BACKING_TRACK_TITLE, artist: "e2e", fav: false, lastAccessAt: null },
+    test("favourites and opened last say when they are empty", async ({ page }) => {
+        await mockList(page, [{ title: "One", artist: "A", tabId: "1", fav: false }]);
+        await page.goto("/songs");
+        await show(page, "Favourites");
+        await expect(page.getByText("Songs you mark with the star show up here.")).toBeVisible();
+        await show(page, "Opened last");
+        await expect(page.getByText("Songs you open show up here.")).toBeVisible();
+        await show(page, "All");
+        await expect(rows(page)).toHaveCount(1);
+    });
+
+    test("what was opened last is on top", async ({ page }) => {
+        await mockList(page, [
+            { title: "Never", artist: "A", tabId: "1" },
+            { title: "Newer", artist: "A", songId: "Newer", key: "G", openedAt: "2026-08-05T00:00:00Z" },
+            { title: "Older", artist: "A", tabId: "2", openedAt: "2026-08-01T00:00:00Z" },
+            { title: "Newest", artist: "A", tabId: "3", openedAt: "2026-08-06T00:00:00Z" },
         ]);
-        await page.goto("/tabs");
-
-        await expect(page.locator(".home-col-tablist")).toBeVisible();
-        await expect(page.locator(".box.box-left")).toHaveText(/Tabs you open show up here/);
-        await expect(page.locator(".box.box-right")).toHaveText(/Tabs you mark with the star show up here/);
+        await page.goto("/songs");
+        await show(page, "Opened last");
+        await expect(page.locator(".songs .title")).toHaveText(["Newest", "Newer", "Older"]);
     });
 
-    test("recent tabs only -> fav column shows an empty message", async ({ page, request }) => {
-        await waitForDemoTab(request);
-        await login(page);
-        await mockTabs(page, [
-            { id: "1", title: DEMO_TAB_TITLE, artist: "Traditional", fav: false, lastAccessAt: "2026-08-01T00:00:00Z" },
-            { id: "2", title: BACKING_TRACK_TITLE, artist: "e2e", fav: false, lastAccessAt: null },
-        ]);
-        await page.goto("/tabs");
-
-        await expect(page.locator(".home-col-tablist")).toBeVisible();
-        const recent = page.locator(".box.box-left");
-        await expect(recent).toBeVisible();
-        await expect(recent.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
-        await expect(page.locator(".box.box-right")).toHaveText(/Tabs you mark with the star show up here/);
+    test("opening a tab puts it into opened last", async ({ page }) => {
+        await rows(page).filter({ hasText: DEMO_TAB_TITLE }).getByRole("link").click();
+        await expect(page).toHaveURL(`/tab/${TAB_ID}`);
+        await expect(page.getByRole("heading", { name: DEMO_TAB_TITLE })).toBeVisible();
+        await page.goto("/songs");
+        await show(page, "Opened last");
+        await expect(rows(page).filter({ hasText: DEMO_TAB_TITLE })).toBeVisible();
     });
 
-    test("fav tabs only -> recent column shows an empty message", async ({ page, request }) => {
-        await waitForDemoTab(request);
-        await login(page);
-        await mockTabs(page, [
-            { id: "1", title: DEMO_TAB_TITLE, artist: "Traditional", fav: true, lastAccessAt: null },
-            { id: "2", title: BACKING_TRACK_TITLE, artist: "e2e", fav: false, lastAccessAt: null },
-        ]);
-        await page.goto("/tabs");
-
-        await expect(page.locator(".home-col-tablist")).toBeVisible();
-        const fav = page.locator(".box.box-right");
-        await expect(fav).toBeVisible();
-        await expect(fav.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
-        await expect(page.locator(".box.box-left")).toHaveText(/Tabs you open show up here/);
-    });
-
-    test("recent and fav both populated -> all three columns shown", async ({ page, request }) => {
-        await waitForDemoTab(request);
-        await login(page);
-        await mockTabs(page, [
-            { id: "1", title: DEMO_TAB_TITLE, artist: "Traditional", fav: true, lastAccessAt: "2026-08-01T00:00:00Z" },
-            { id: "2", title: BACKING_TRACK_TITLE, artist: "e2e", fav: false, lastAccessAt: "2026-08-02T00:00:00Z" },
-        ]);
-        await page.goto("/tabs");
-
-        await expect(page.locator(".home-col-tablist")).toBeVisible();
-        const recent = page.locator(".box.box-left");
-        await expect(recent).toBeVisible();
-        await expect(recent.locator(".tab-item", { hasText: BACKING_TRACK_TITLE })).toBeVisible();
-        const fav = page.locator(".box.box-right");
-        await expect(fav).toBeVisible();
-        await expect(fav.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
-    });
-
-    test("recent tabs are ordered most-recently-opened first", async ({ page, request }) => {
-        await waitForDemoTab(request);
-        await login(page);
-        await mockTabs(page, [
-            { id: "1", title: "Older", artist: "A", fav: false, lastAccessAt: "2026-08-01T00:00:00Z" },
-            { id: "2", title: "Newer", artist: "A", fav: false, lastAccessAt: "2026-08-05T00:00:00Z" },
-        ]);
-        await page.goto("/tabs");
-
-        const titles = page.locator(".box.box-left .tab-item .title");
-        await expect(titles).toHaveText(["Newer", "Older"]);
-    });
-
-    test("the tab count includes favorited tabs", async ({ page, request }) => {
-        await waitForDemoTab(request);
-        await login(page);
-        await mockTabs(page, [
-            { id: "1", title: DEMO_TAB_TITLE, artist: "Traditional", fav: true, lastAccessAt: null },
-            { id: "2", title: BACKING_TRACK_TITLE, artist: "e2e", fav: false, lastAccessAt: null },
-        ]);
-        await page.goto("/tabs");
-
-        // The total count reflects every tab (fav + non-fav), not just the
-        // non-fav list shown in the tab list column.
-        await expect(page.locator("text=Search your tabs (2)")).toBeVisible();
-    });
-
-    test("opening a tab adds it to the recent column", async ({ page, request }) => {
-        await waitForDemoTab(request);
-        await login(page);
-        await page.goto("/tabs");
-
-        // Open the demo tab (records last access), then go back home
-        await page.goto(`/tab/${TAB_ID}`);
-        await page.goto("/tabs");
-
-        const recent = page.locator(".box.box-left");
-        await expect(recent).toBeVisible();
-        await expect(recent.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
-    });
-
-    test("favoriting a tab adds it to the fav column", async ({ page, request }) => {
-        await waitForDemoTab(request);
-        await login(page);
-
-        // Reset state first: make sure the demo tab is not favorited
-        await page.request.post(`/api/tab/${TAB_ID}/fav`, { data: { fav: false } });
-        await page.goto("/tabs");
-
-        // Click the star on the demo tab
-        const tabList = page.locator(".home-col-tablist");
-        const demoItem = tabList.locator(".tab-item", { hasText: DEMO_TAB_TITLE });
-        await demoItem.locator(".fav-btn").click();
-
-        // The tab now appears in the fav column too (it stays in the main list)
-        const fav = page.locator(".box.box-right");
-        await expect(fav).toBeVisible();
-        await expect(fav.locator(".tab-item", { hasText: DEMO_TAB_TITLE })).toBeVisible();
-        await expect(demoItem).toBeVisible();
+    test("the star adds a song to the favourites", async ({ page }) => {
+        await page.request.post("/api/library/fav", { data: { tabId: TAB_ID, fav: false } });
+        await page.goto("/songs");
+        const saved = page.waitForResponse("**/api/library/fav");
+        await page.getByRole("button", { name: `Favourite: ${DEMO_TAB_TITLE}` }).click();
+        await saved;
+        await page.reload();
+        await show(page, "Favourites");
+        await expect(rows(page).filter({ hasText: DEMO_TAB_TITLE })).toBeVisible();
     });
 });

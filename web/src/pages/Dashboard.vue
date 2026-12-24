@@ -6,9 +6,9 @@ import { authClient, isLoggedIn } from "../auth-client.ts";
 const route = useRoute(), router = useRouter();
 const loggedIn = ref<boolean | null>(null);
 const fixedHeader = ref(false);
-const places = [{ name: "Find", to: "/" }, { name: "Songs", to: "/songs" }, { name: "Tabs", to: "/tabs" }];
+const places = [{ name: "Songs", to: "/songs" }, { name: "Find", to: "/find" }];
 
-const isHere = (to: string) => to === "/" ? route.path === "/" : route.path.startsWith(to) || (to === "/tabs" && /^\/(?:tab\/|new-tab)/.test(route.path));
+const isHere = (to: string) => route.path.startsWith(to) || (to === "/songs" && /^\/(?:tab\/|new-tab)/.test(route.path));
 
 watch(route, () => fixedHeader.value = false);
 onMounted(async () => {
@@ -16,7 +16,9 @@ onMounted(async () => {
     // Shared tabs and settings are the only pages without a login. The page inside may have sent
     // the visitor to the login already.
     if (!loggedIn.value && !/^\/(?:tab\/[^/]+$|settings|login)/.test(route.path) && !window.isDemo) {
-        router.replace({ path: "/login", query: route.fullPath === "/" ? {} : { next: route.fullPath } });
+        // What stands behind the # can be a whole song. The paste page has kept it, and it must not reach the server.
+        const next = route.fullPath.split("#")[0];
+        router.replace({ path: "/login", query: next === "/songs" ? {} : { next } });
     }
 });
 

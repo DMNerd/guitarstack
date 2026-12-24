@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { returnAddress } from "../../../shared/common.ts";
 import { message } from "../api.ts";
 import { baseURL } from "../app.ts";
-import { authClient } from "../auth-client.ts";
+import { authClient, isLoggedIn } from "../auth-client.ts";
 
 const route = useRoute(), router = useRouter();
 const options = ref<{ sso: string | null; password: boolean } | null>(null);
@@ -19,6 +20,11 @@ const ask = async (path: string) => (await fetch(baseURL + path, { credentials: 
 
 onMounted(async () => {
     try {
+        // Single sign-on comes back here, and this page knows where to go on
+        if (!route.query.error && await isLoggedIn()) {
+            await router.replace(next);
+            return;
+        }
         options.value = await ask("/api/login-options");
         if (options.value!.password && !options.value!.sso && !await ask("/api/is-finish-setup")) {
             router.replace("/register");
@@ -46,7 +52,7 @@ async function singleSignOn() {
             method: "POST",
             credentials: "include",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ providerId: "oidc", callbackURL: next, errorCallbackURL: "/login" }),
+            body: JSON.stringify({ providerId: "oidc", callbackURL: returnAddress(next), errorCallbackURL: "/login" }),
         });
         const { url } = await res.json();
         if (!url) {

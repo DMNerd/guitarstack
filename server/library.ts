@@ -1,10 +1,14 @@
 // Routes for finding songs and for the chord songbook. Everything here needs a login.
 import { Context, Hono } from "@hono/hono";
+import { parseChordPro, setYoutube } from "../shared/chordpro.ts";
 import { type SongParts, songParts } from "../shared/parts.ts";
+import { youtubeID } from "../shared/youtube.ts";
 import { checkLogin } from "./auth.ts";
+import { kv } from "./db.ts";
 import { getSong, search } from "./find.ts";
-import { checkSong, createSong, deleteSong, getSongFile, listSongs, sameSong, updateSong } from "./songs.ts";
-import { createTab, getAllTabs } from "./tab.ts";
+import { checkSong, createSong, deleteSong, getSongFile, listSongs, pairUp, sameSong, updateSong } from "./songs.ts";
+import { createTab, getAllTabs, getConfigJSON, getTab, removeYoutube, updateTabFav } from "./tab.ts";
+import { type Youtube, YoutubeSchema } from "./zod.ts";
 
 type Fail = (c: Context, e: unknown) => Response;
 
@@ -21,10 +25,49 @@ async function saveTab({ sheet, tab }: SongParts): Promise<string | undefined> {
     return tab ? await createTab(new TextEncoder().encode(tab.xml), "musicxml", sheet.title, sheet.artist, `${sheet.title}.musicxml`, sheet.source || "text") : undefined;
 }
 
+// Chord sheets are plain files, so what the list needs to remember about them is in the database.
+// Tabs keep the same facts in their own config.
+async function remembered<T>(what: "song_fav" | "song_opened"): Promise<Map<string, T>> {
+    const all = new Map<string, T>();
+    for await (const { key, value } of kv.list<T>({ prefix: [what] })) {
+        all.set(String(key[1]), value);
+    }
+    return all;
+}
+
+async function library() {
+    const [songs, tabs, favs, opened] = await Promise.all([listSongs(), getAllTabs(), remembered<boolean>("song_fav"), remembered<string>("song_opened")]);
+    return pairUp(songs, tabs).map(({ song, tab }) => ({
+        title: (song ?? tab)!.title,
+        artist: (song ?? tab)!.artist,
+        key: song?.key,
+        songId: song?.id,
+        tabId: tab?.id,
+        fav: Boolean((song && favs.get(song.id)) || tab?.fav),
+        openedAt: [song && opened.get(song.id), tab?.lastAccessAt].filter(Boolean).sort().at(-1),
+    })).sort((a, b) => a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist));
+}
+
 /** The tab for a song. One that was uploaded beats one made from text. */
 async function tabOf(song: { title: string; artist: string }) {
     const tabs = await getAllTabs();
     return sameSong(song, tabs.filter((t) => !t.source)) ?? sameSong(song, tabs);
+}
+
+/** The videos of a tab, with the one kept in its song. Saving the sync of that one adds it to the tab. */
+export async function videosOf(tabVideos: Youtube[], songId?: string): Promise<Youtube[]> {
+    const id = songId && parseChordPro((await getSongFile(songId)).content).youtube;
+    return id && !tabVideos.some((v) => v.videoID === id) ? [YoutubeSchema.parse({ videoID: id }), ...tabVideos] : tabVideos;
+}
+
+/** Takes the video out of the song, if it is the one the song has. */
+export async function removeSongVideo(songId: string, videoID: string): Promise<void> {
+    await inTurn(async () => {
+        const { content } = await getSongFile(songId);
+        if (parseChordPro(content).youtube === videoID) {
+            await updateSong(songId, setYoutube(content, ""));
+        }
+    });
 }
 
 export function addLibraryRoutes(app: Hono, fail: Fail) {
@@ -68,6 +111,21 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
         });
     });
 
+    // Everything in one list: chords, tabs, and songs that have both
+    route("get", "/api/library", async () => ({ songs: await library() }));
+    route("post", "/api/library/fav", async (c) => {
+        const { songId, tabId, fav } = await c.req.json();
+        // Both halves follow, so that the star stays right when one of them is deleted
+        if (songId) {
+            const { song } = await getSongFile(String(songId));
+            await (fav ? kv.set(["song_fav", song.id], true) : kv.delete(["song_fav", song.id]));
+        }
+        if (tabId) {
+            await updateTabFav(await getTab(String(tabId)), { fav: Boolean(fav) });
+        }
+        return {};
+    });
+
     route("get", "/api/songs", async () => ({ songs: await listSongs() }));
     route("post", "/api/songs", async (c) => {
         const content = checkSong((await c.req.json()).content), parts = songParts(content);
@@ -78,7 +136,10 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
     });
     route("get", "/api/song/:id", async (c) => {
         const found = await getSongFile(c.req.param("id")!);
-        return { ...found, tabId: (await tabOf(found.song))?.id };
+        await kv.set(["song_opened", found.song.id], new Date().toISOString());
+        const tabId = (await tabOf(found.song))?.id;
+        const youtube = parseChordPro(found.content).youtube || (tabId && (await getConfigJSON(tabId))?.youtube[0]?.videoID) || undefined;
+        return { ...found, tabId, youtube };
     });
     route("post", "/api/song/:id", async (c) => {
         const { content } = await c.req.json();
@@ -89,8 +150,28 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
             return { tabId: (await tabOf(parts.sheet))?.id ?? await saveTab(parts) };
         });
     });
+    route("post", "/api/song/:id/youtube", async (c) => {
+        const youtube = youtubeID(String((await c.req.json()).url ?? "")), id = c.req.param("id")!;
+        if (!youtube) {
+            throw new Error("This is not a link to a YouTube video.");
+        }
+        await inTurn(async () => await updateSong(id, setYoutube((await getSongFile(id)).content, youtube)));
+        return { youtube };
+    });
+    route("delete", "/api/song/:id/youtube/:videoID", async (c) => {
+        const id = c.req.param("id")!, videoID = c.req.param("videoID")!;
+        const tab = await tabOf((await getSongFile(id)).song);
+        await removeSongVideo(id, videoID);
+        if (tab) {
+            await removeYoutube(tab.id, videoID);
+        }
+        return {};
+    });
     route("delete", "/api/song/:id", async (c) => {
-        await deleteSong(c.req.param("id")!);
+        const id = c.req.param("id")!;
+        await deleteSong(id);
+        await kv.delete(["song_fav", id]);
+        await kv.delete(["song_opened", id]);
         return {};
     });
 }
