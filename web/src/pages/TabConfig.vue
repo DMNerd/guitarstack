@@ -2,30 +2,34 @@
 import { defineComponent } from "vue";
 import { baseURL, checkFetch, convertAlphaTexSyncPoint, generalError } from "../app.js";
 import { notify } from "@kyvg/vue3-notification";
-import Vue3Dropzone from "@jaxtheprime/vue3-dropzone";
-import { supportedAudioFormatCommaString, supportedFormatCommaString } from "../../../shared/common.ts";
-import { youtubeID, youtubeSearch } from "../../../shared/youtube.ts";
+import { supportedAudioFormatList, supportedFormatList } from "../../../shared/common.ts";
+import { youtubeID, youtubeSearch, youtubeURL } from "../../../shared/youtube.ts";
+import FileDrop from "../components/FileDrop.vue";
 import SyncOptions from "../components/SyncOptions.vue";
-import { FontAwesomeIcon } from "../icon.ts";
 
 const alphaTab = await import("@coderline/alphatab");
 
+/** The older addresses of this page's sections. */
+const SECTIONS = { audio: "recordings", "tab-file": "file" };
+const infoOf = ({ title, artist, public: open }) => ({ title, artist, public: open });
+const syncOf = ({ syncMethod, simpleSync, advancedSync }) => JSON.stringify([syncMethod, simpleSync, advancedSync]);
+const nameOf = (item) => item.videoID ?? item.filename;
+
 export default defineComponent({
-    components: { SyncOptions, Vue3Dropzone, FontAwesomeIcon },
+    components: { FileDrop, SyncOptions },
     data() {
         return {
             tabID: -1,
             tab: {},
-            page: "",
-            youtubeURL: "",
+            info: { title: "", artist: "", public: false },
+            newVideo: "",
             youtubeList: [],
             audioList: [],
-            // isLocalIP: false,
-            supportedFormatCommaString,
-            supportedAudioFormatCommaString,
+            /** How each recording was synced when it was loaded or saved. */
+            synced: {},
+            supportedFormatList,
+            supportedAudioFormatList,
             filePath: "",
-            tabFiles: [],
-            audioFiles: [],
             isLoading: true,
             isUploading: false,
             showOpenButtons: false,
@@ -36,10 +40,13 @@ export default defineComponent({
     },
     async mounted() {
         this.tabID = this.$route.params.id;
-        this.page = this.$route.path.split("/").pop();
 
         try {
             await this.load();
+            this.info = infoOf(this.tab);
+            this.isLoading = false;
+            await this.$nextTick();
+            document.getElementById(SECTIONS[this.$route.path.split("/").pop()])?.scrollIntoView({ behavior: "instant" });
         } catch (e) {
             generalError(e);
         }
@@ -53,30 +60,39 @@ export default defineComponent({
         } catch (e) {
             // Ignore, the user can still press the button
         }
-
-        //this.isLocalIP = !!isPrivateIP(window.location.hostname);
     },
     beforeUnmount() {
         this.stopSeparatePolling();
     },
+    computed: {
+        infoChanged() {
+            return JSON.stringify(this.info) !== JSON.stringify(infoOf(this.tab));
+        },
+        // YouTube refuses to play inside pages opened by a bare address
+        onBareAddress: () => /^[\d.]+$|^\[/.test(location.hostname),
+    },
     methods: {
         youtubeSearch,
+        youtubeURL,
         async load() {
-            this.isLoading = true;
-            try {
-                const res = await fetch(baseURL + `/api/tab/${this.tabID}`, {
-                    credentials: "include",
-                });
-                await checkFetch(res);
-                const data = await res.json();
-                this.tab = data.tab;
-                this.youtubeList = data.youtubeList;
-                this.audioList = data.audioList;
-                this.filePath = data.filePath;
-                this.showOpenButtons = data.showOpenButtons;
-            } finally {
-                this.isLoading = false;
-            }
+            const res = await fetch(baseURL + `/api/tab/${this.tabID}`, {
+                credentials: "include",
+            });
+            await checkFetch(res);
+            const data = await res.json();
+            // What was changed here and not saved yet stays
+            const keep = (now, before) => now.map((item) => before.find((b) => nameOf(b) === nameOf(item) && this.syncChanged(b)) ?? item);
+            const videos = keep(data.youtubeList, this.youtubeList), audio = keep(data.audioList, this.audioList);
+            this.synced = Object.fromEntries([...data.youtubeList, ...data.audioList].map((item) => [nameOf(item), syncOf(item)]));
+            this.tab = data.tab;
+            this.youtubeList = videos;
+            this.audioList = audio;
+            this.filePath = data.filePath;
+            this.showOpenButtons = data.showOpenButtons;
+        },
+
+        syncChanged(item) {
+            return syncOf(item) !== this.synced[nameOf(item)];
         },
 
         async submitInfo() {
@@ -88,17 +104,14 @@ export default defineComponent({
                     headers: {
                         "Content-Type": "application/json",
                     },
-                    body: JSON.stringify({
-                        title: this.tab.title,
-                        artist: this.tab.artist,
-                        public: this.tab.public,
-                    }),
+                    body: JSON.stringify(this.info),
                 });
 
                 await checkFetch(res);
+                Object.assign(this.tab, this.info);
 
                 notify({
-                    text: "Tab info updated successfully",
+                    text: "Saved",
                     type: "success",
                 });
             } catch (e) {
@@ -118,7 +131,7 @@ export default defineComponent({
         },
         async addYoutube() {
             try {
-                const videoID = youtubeID(this.youtubeURL);
+                const videoID = youtubeID(this.newVideo);
                 if (!videoID) {
                     throw new Error("This is not a link to a YouTube video.");
                 }
@@ -138,7 +151,7 @@ export default defineComponent({
                 });
 
                 await checkFetch(res);
-                this.youtubeURL = "";
+                this.newVideo = "";
 
                 await this.load();
             } catch (e) {
@@ -164,9 +177,10 @@ export default defineComponent({
                 });
 
                 await checkFetch(res);
+                this.synced[nameOf(video)] = syncOf(video);
 
                 notify({
-                    text: "YouTube video updated successfully",
+                    text: "Saved",
                     type: "success",
                 });
             } catch (e) {
@@ -176,7 +190,7 @@ export default defineComponent({
 
         async removeYoutube(video) {
             try {
-                if (!confirm("Are you sure you want to remove this YouTube video?")) {
+                if (!confirm("Remove this video from the tab?")) {
                     return;
                 }
 
@@ -190,7 +204,7 @@ export default defineComponent({
                 await checkFetch(res);
 
                 notify({
-                    text: "YouTube video removed successfully",
+                    text: "Video removed",
                     type: "success",
                 });
 
@@ -200,19 +214,16 @@ export default defineComponent({
             }
         },
 
-        async uploadTab() {
+        async uploadTab([file]) {
+            if (!confirm(`Replace the tab with “${file.name}”? The old file stays on the server as a copy.`)) {
+                return;
+            }
             this.isUploading = true;
             try {
-                if (this.tabFiles.length === 0) {
-                    throw new Error("Please select a file to upload");
-                }
-
-                const file = this.tabFiles[0].file;
-
                 // Try to parse the file with AlphaTab to ensure it's valid
                 const data = await file.arrayBuffer();
 
-                const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+                alphaTab.importer.ScoreLoader.loadScoreFromBytes(
                     new Uint8Array(data),
                     new alphaTab.Settings(),
                 );
@@ -228,7 +239,7 @@ export default defineComponent({
 
                 await checkFetch(response);
                 notify({
-                    text: "Tab file uploaded and replaced successfully",
+                    text: "Tab replaced",
                     type: "success",
                 });
                 this.$router.push(`/tab/${this.tabID}`);
@@ -242,14 +253,9 @@ export default defineComponent({
             }
         },
 
-        async uploadAudio() {
+        async uploadAudio([file]) {
             this.isUploading = true;
             try {
-                if (this.audioFiles.length === 0) {
-                    throw new Error("Please select a file to upload");
-                }
-
-                const file = this.audioFiles[0].file;
                 const formData = new FormData();
                 formData.append("file", file);
 
@@ -261,10 +267,9 @@ export default defineComponent({
 
                 await checkFetch(response);
                 notify({
-                    text: "Upload audio successfully",
+                    text: "Recording added",
                     type: "success",
                 });
-                this.$refs.audioDropzone.clearFiles();
                 await this.load();
             } catch (error) {
                 notify({
@@ -295,9 +300,10 @@ export default defineComponent({
                 });
 
                 await checkFetch(res);
+                this.synced[nameOf(audio)] = syncOf(audio);
 
                 notify({
-                    text: "Updated successfully",
+                    text: "Saved",
                     type: "success",
                 });
             } catch (e) {
@@ -307,7 +313,7 @@ export default defineComponent({
 
         async removeAudio(audio) {
             try {
-                if (!confirm("Are you sure you want to remove this audio file?")) {
+                if (!confirm(`Delete the recording “${audio.filename}”? This can't be undone.`)) {
                     return;
                 }
 
@@ -322,7 +328,7 @@ export default defineComponent({
                 await checkFetch(res);
 
                 notify({
-                    text: "The audio file has been removed successfully",
+                    text: "Recording deleted",
                     type: "success",
                 });
 
@@ -534,15 +540,6 @@ export default defineComponent({
             return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
         },
 
-        dropzoneError(err) {
-            console.log(err);
-            let error = err.type;
-            notify({
-                text: error,
-                type: "error",
-            });
-        },
-
         getAudioURL(tabID, filename) {
             return baseURL + `/api/tab/${tabID}/audio/${encodeURIComponent(filename)}`;
         },
@@ -577,276 +574,250 @@ export default defineComponent({
 </script>
 
 <template>
-    <div class="my-container container" v-if="!isLoading">
-        <div class="mt-4 mb-4">
-            <router-link :to="`/tab/${tab.id}`" class="btn btn-secondary">
-                <font-awesome-icon :icon='["fas", "arrow-left"]' />
-                Back to Tab
-            </router-link>
-
-            <button class="btn btn-secondary ms-2" @click.prevent="openFolder" v-if="showOpenButtons">
-                <font-awesome-icon :icon='["fas", "folder"]' />
-                Open Folder
-            </button>
-
-            <button class="btn btn-secondary ms-2" @click.prevent="openExternal" v-if="showOpenButtons">
-                <font-awesome-icon :icon='["fas", "file"]' />
-                Edit with External Tool...
-            </button>
-
-            <div class="mt-3">
-                Editing: {{ tab.artist }} - {{ tab.title }}
+    <main v-if="!isLoading" class="page">
+        <div class="song-head">
+            <div>
+                <h1>{{ tab.title }}</h1>
+                <p>{{ tab.artist }}</p>
             </div>
+            <router-link :to="`/tab/${tab.id}`" class="btn btn-secondary">Back to the tab</router-link>
         </div>
 
-        <div class="menu">
-            <div class="btn-group" role="group">
-                <router-link :to="`/tab/${tab.id}/edit/info`" class="btn btn-secondary">Info</router-link>
-                <router-link :to="`/tab/${tab.id}/edit/audio`" class="btn btn-secondary">Youtube & Audio files</router-link>
-                <router-link :to="`/tab/${tab.id}/edit/tab-file`" class="btn btn-secondary">Tab file</router-link>
-            </div>
-        </div>
+        <div class="desk">
+            <section class="details">
+                <h2>Details</h2>
+                <form @submit.prevent="submitInfo">
+                    <label for="tabName">Title</label>
+                    <input id="tabName" v-model="info.title" class="form-control" autocomplete="off" required>
+                    <label for="tabArtist">Artist</label>
+                    <input id="tabArtist" v-model="info.artist" class="form-control" autocomplete="off">
+                    <label class="switch" for="tabPublic">
+                        <span>Open to everyone<span class="quiet">Anyone with the link can play it without logging in.</span></span>
+                        <span class="form-check form-switch"><input id="tabPublic" v-model="info.public" class="form-check-input" type="checkbox" role="switch"></span>
+                    </label>
+                    <button type="submit" class="btn btn-primary" :disabled="!infoChanged">Save</button>
+                </form>
+            </section>
 
-        <!-- Info Page -->
-        <div v-if='this.page === "info"'>
-            <h2 class="mt-4 mb-4">Info</h2>
-            <form>
-                <!-- Tab Name -->
-                <div class="mb-3">
-                    <label for="tabName" class="form-label">Name</label>
-                    <input type="text" class="form-control" id="tabName" v-model="tab.title">
-                </div>
+            <section id="recordings" class="recordings">
+                <h2>Recordings to play along with</h2>
 
-                <!-- Artist -->
-                <div class="mb-3">
-                    <label for="tabArtist" class="form-label">Artist</label>
-                    <input type="text" class="form-control" id="tabArtist" v-model="tab.artist">
-                </div>
-
-                <!-- Public (Dropdown) -->
-                <div class="mb-3">
-                    <label for="tabPublic" class="form-label">Share to public</label>
-                    <select class="form-control" id="tabPublic" v-model="tab.public">
-                        <option :value="false">Private</option>
-                        <option :value="true">Public</option>
-                    </select>
-                </div>
-
-                <!-- Save -->
-                <button type="submit" class="btn btn-primary me-2" @click.prevent="submitInfo()">Save</button>
-                <button type="button" class="btn btn-danger" @click="deleteTab">Delete tab</button>
-            </form>
-        </div>
-
-        <!-- Audio Page -->
-        <div v-else-if='this.page === "audio"'>
-            <h3 class="mt-4 mb-2">Youtube</h3>
-
-            <!-- Show alert if using a local ip -->
-            <div class="alert alert-info mt-3" role="alert">
-                Tip: Youtube videos may not work on a private ip (such as 127.0.0.1). Please use <strong>localhost</strong> or other hostname.
-            </div>
-
-            <div class="mb-3">
-                <label for="basic-url" class="form-label">Youtube URL</label>
-                <div class="input-group">
-                    <input type="text" class="form-control" id="basic-url" placeholder="" v-model="youtubeURL">
-                    <button class="btn btn-primary" type="button" @click.prevent="addYoutube()">Add</button>
-                </div>
-                <a class="btn btn-secondary mt-2" :href="youtubeSearch(tab)" target="_blank" rel="noopener">Search YouTube</a>
-            </div>
-
-            <div class="mb-4">
-                <!-- Youtube Item -->
-                <div v-for="video in youtubeList" :key="video.id" class="mb-3 pb-5 youtube-item">
-                    <iframe
-                        width="355"
-                        height="200"
-                        :src="`https://www.youtube.com/embed/${video.videoID}`"
-                        title="YouTube video player"
-                        frameborder="0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                        allowfullscreen
-                    ></iframe>
-
-                    <div class="info">
-                        <div class="mb-3">
-                            <strong>Video ID:</strong> <a :href="`https://www.youtube.com/watch?v=${video.videoID}`" target="_blank">{{ video.videoID }}</a>
-                        </div>
-
-                        <SyncOptions
-                            :syncMethod="video.syncMethod"
-                            :simpleSync="video.simpleSync"
-                            :advancedSync="video.advancedSync"
-                            @update:syncMethod="video.syncMethod = $event"
-                            @update:simpleSync="video.simpleSync = $event"
-                            @update:advancedSync="video.advancedSync = $event"
-                        />
-
-                        <button class="btn btn-primary" @click.prevent="saveYoutube(video)">Save</button>
-                    </div>
-
-                    <div class="buttons">
-                        <div class="btn-group">
-                            <button class="btn btn-danger" @click="removeYoutube(video)">Remove</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="mb-5">
-                <h3 class="mb-5">Audio files</h3>
-
-                <div class="mb-5">
-                    <div v-for="audio in audioList" class="audio-item mb-3 pb-3" :key="audio.id">
-                        <div>
-                            <div class="mb-2">
-                                <audio :src="getAudioURL(tabID, audio.filename)" controls></audio>
+                <ul class="rows">
+                    <li v-for="video in youtubeList" :key="video.videoID" class="youtube-item">
+                        <iframe :src="`https://www.youtube.com/embed/${video.videoID}`" title="YouTube video player" loading="lazy" allow="encrypted-media; picture-in-picture"
+                            allowfullscreen></iframe>
+                        <div class="about">
+                            <a class="what" :href="youtubeURL(video.videoID)" target="_blank" rel="noopener">YouTube video {{ video.videoID }}</a>
+                            <SyncOptions v-model:sync-method="video.syncMethod" v-model:simple-sync="video.simpleSync" v-model:advanced-sync="video.advancedSync" />
+                            <div class="actions">
+                                <button v-if="syncChanged(video)" type="button" class="btn btn-primary" @click="saveYoutube(video)">Save</button>
+                                <button type="button" class="btn btn-secondary" @click="removeYoutube(video)">Remove</button>
                             </div>
-
-                            <a :href="getAudioURL(tabID, audio.filename)" target="_blank">{{ audio.filename }}</a>
                         </div>
-                        <div class="info">
-                            <SyncOptions
-                                :syncMethod="audio.syncMethod"
-                                :simpleSync="audio.simpleSync"
-                                :advancedSync="audio.advancedSync"
-                                @update:syncMethod="audio.syncMethod = $event"
-                                @update:simpleSync="audio.simpleSync = $event"
-                                @update:advancedSync="audio.advancedSync = $event"
-                            />
-                            <div v-if="!isSeparatedStem(audio.filename)">
-                                <div class="btn-group mb-3">
-                                    <button
-                                        class="btn btn-outline-secondary"
-                                        @click.prevent="separateAudio(audio)"
-                                        :disabled="separateBusy"
-                                    >
-                                        Separate Bass/Drums/Guitar
-                                    </button>
-                                    <button
-                                        class="btn btn-outline-secondary"
-                                        @click.prevent="muteAudio(audio, 'bass')"
-                                        :disabled="separateBusy"
-                                    >
-                                        Mute Bass
-                                    </button>
-                                    <button
-                                        class="btn btn-outline-secondary"
-                                        @click.prevent="muteAudio(audio, 'guitar')"
-                                        :disabled="separateBusy"
-                                    >
-                                        Mute Guitar
-                                    </button>
-                                </div>
+                    </li>
 
-                                <div
-                                    v-if="separateBusy && separateJob && separateJob.filename === audio.filename"
-                                    class="mb-3 separate-progress"
-                                >
-                                    <div class="mb-1">
-                                        {{ separatePhaseLabel() }}<template v-if="typeof separateJob.overall === 'number'"> ({{ separatePercent() }}%)</template>
-                                    </div>
-                                    <div class="progress">
-                                        <div
-                                            class="progress-bar progress-bar-striped progress-bar-animated"
-                                            :style="{ width: separatePercent() + '%' }"
-                                        ></div>
-                                    </div>
-                                    <div class="text-muted small mt-1" v-if="separateJob.etaMs > 0">
-                                        Estimated time remaining: {{ formatEta(separateJob.etaMs) }}
-                                    </div>
+                    <li v-for="audio in audioList" :key="audio.filename" class="audio-item">
+                        <audio :src="getAudioURL(tabID, audio.filename)" :aria-label="audio.filename" controls preload="none"></audio>
+                        <div class="about">
+                            <a class="what" :href="getAudioURL(tabID, audio.filename)" target="_blank">{{ audio.filename }}</a>
+                            <SyncOptions v-model:sync-method="audio.syncMethod" v-model:simple-sync="audio.simpleSync" v-model:advanced-sync="audio.advancedSync" />
+                            <div v-if="!isSeparatedStem(audio.filename)" class="copies" role="group" aria-label="Make copies to practise with">
+                                <p>Make copies to practise with</p>
+                                <button type="button" class="btn btn-secondary" :disabled="separateBusy" @click="muteAudio(audio, 'guitar')">Without guitar</button>
+                                <button type="button" class="btn btn-secondary" :disabled="separateBusy" @click="muteAudio(audio, 'bass')">Without bass</button>
+                                <button type="button" class="btn btn-secondary" :disabled="separateBusy" @click="separateAudio(audio)">Bass, drums and guitar apart</button>
+
+                                <div v-if="separateBusy && separateJob && separateJob.filename === audio.filename" class="separate-progress" role="status">
+                                    {{ separatePhaseLabel() }}<template v-if="typeof separateJob.overall === 'number'"> ({{ separatePercent() }}%)</template>
+                                    <progress :value="separatePercent()" max="100"></progress>
+                                    <span v-if="separateJob.etaMs > 0" class="quiet">About {{ formatEta(separateJob.etaMs) }} left</span>
                                 </div>
                             </div>
-                            <button class="btn btn-primary" @click.prevent="saveAudio(audio)">Save</button>
-                        </div>
-                        <div class="buttons">
-                            <div class="btn-group">
-                                <button class="btn btn-danger" @click="removeAudio(audio)">Remove</button>
+                            <div class="actions">
+                                <button v-if="syncChanged(audio)" type="button" class="btn btn-primary" @click="saveAudio(audio)">Save</button>
+                                <button type="button" class="btn btn-secondary" @click="removeAudio(audio)">Delete</button>
                             </div>
                         </div>
+                    </li>
+                </ul>
+
+                <form class="add" @submit.prevent="addYoutube">
+                    <label for="new-video">Add a YouTube video</label>
+                    <div>
+                        <input id="new-video" v-model="newVideo" class="form-control" inputmode="url" autocomplete="off" placeholder="Paste its link">
+                        <button type="submit" class="btn btn-secondary" :disabled="!newVideo.trim()">Add</button>
+                        <a class="btn btn-secondary" :href="youtubeSearch(tab)" target="_blank" rel="noopener">Search YouTube</a>
                     </div>
+                    <p v-if="onBareAddress" class="quiet">YouTube videos may not play while the app is opened by a number address. Use <strong>localhost</strong> or a name instead.</p>
+                </form>
+                <FileDrop button="Add an audio file" label="Or drop it here." :formats="supportedAudioFormatList" :megabytes="100" :busy="isUploading" @pick="uploadAudio" />
+            </section>
+
+            <section id="file" class="file">
+                <h2>Tab file</h2>
+                <FileDrop button="Replace the file" label="Or drop the new one here." :formats="supportedFormatList" :megabytes="500" :busy="isUploading" @pick="uploadTab" />
+                <div v-if="showOpenButtons" class="actions">
+                    <button type="button" class="btn btn-secondary" @click="openFolder">Open its folder</button>
+                    <button type="button" class="btn btn-secondary" @click="openExternal">Open in another app</button>
                 </div>
-
-                <Vue3Dropzone
-                    ref="audioDropzone"
-                    v-model="audioFiles"
-                    :maxFileSize="100"
-                    @error="dropzoneError"
-                >
-                    <template #placeholder-img>&nbsp;
-                    </template>
-                    <template #title>
-                        Drop your audio file here
-                    </template>
-                    <template #description>
-                        Formats: {{ supportedAudioFormatCommaString }} (flac will be converted to ogg)
-                    </template>
-                </Vue3Dropzone>
-
-                <button
-                    @click="uploadAudio"
-                    class="btn btn-primary w-100 mt-4"
-                    :disabled="isUploading"
-                >
-                    {{ isUploading ? "Uploading..." : "Upload" }}
-                </button>
-            </div>
+                <p v-if="filePath" class="quiet">On the server it is <code>{{ filePath }}</code></p>
+                <button type="button" class="btn btn-secondary" @click="deleteTab">Delete the tab</button>
+            </section>
         </div>
-
-        <!-- Tab File Page -->
-        <div v-else-if='this.page === "tab-file"' class="mb-5">
-            <h2 class="mt-4 mb-4">Method 1: Direct Edit</h2>
-            <p>
-                If you can access the file system, you can edit/replace the tab directly, the path is:<br />
-                <strong>{{ filePath }}</strong>
-            </p>
-
-            <h2 class="mt-4 mb-4">Method 2: Upload and replace the tab file</h2>
-
-            <Vue3Dropzone
-                v-model="tabFiles"
-                :maxFileSize="500"
-                @error="dropzoneError"
-            >
-                <template #title>
-                    Drop your tab here
-                </template>
-                <template #description>Supports {{ supportedFormatCommaString }}</template>
-            </Vue3Dropzone>
-
-            <button
-                @click="uploadTab"
-                class="btn btn-primary w-100 mt-4"
-                :disabled="isUploading"
-            >
-                {{ isUploading ? "Uploading..." : "Upload" }}
-            </button>
-        </div>
-    </div>
+    </main>
 </template>
 
 <style scoped lang="scss">
-.menu {
-    display: flex;
-    gap: 10px;
+.desk {
+    display: grid;
+    grid-template: "details recordings" auto "file recordings" 1fr / minmax(280px, 360px) minmax(0, 1fr);
+    gap: 40px 56px;
+    margin-top: 32px;
+}
 
-    a {
-        //text-decoration: underline;
+.details {
+    grid-area: details;
+}
+
+.recordings {
+    grid-area: recordings;
+}
+
+.file {
+    grid-area: file;
+}
+
+section {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    // The header stays on top when a link leads to a section
+    scroll-margin-top: 90px;
+
+    > * {
+        max-width: 100%;
+    }
+
+    > form,
+     > ul,
+     > .drop {
+        width: 100%;
     }
 }
 
-.youtube-item,
-.audio-item {
+h2 {
+    margin: 0;
+    font-size: 1.4rem;
+}
+
+p {
+    margin: 0;
+}
+
+label {
+    font-weight: 500;
+}
+
+.details form {
     display: flex;
-    gap: 15px;
-    align-items: flex-start;
-    border-bottom: 1px solid var(--line);
-    .info {
-        flex-grow: 1;
+    flex-direction: column;
+    gap: 6px;
+
+    input:not([type="checkbox"]) {
+        margin-bottom: 10px;
     }
-    .buttons {
-        align-self: center;
+
+    .btn {
+        margin-top: 14px;
+        align-self: flex-start;
+        min-width: 96px;
+    }
+}
+
+.rows:empty {
+    display: none;
+}
+
+.rows > li {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 16px 24px;
+    padding: 20px 0;
+}
+
+iframe {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border: 0;
+    border-radius: 6px;
+}
+
+audio {
+    width: 100%;
+}
+
+.about {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+
+    .what {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+}
+
+.actions,
+.copies {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    p,
+    .separate-progress {
+        flex-basis: 100%;
+    }
+}
+
+progress {
+    display: block;
+    width: 100%;
+    accent-color: var(--chord);
+}
+
+.add {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    input {
+        flex: 1 1 200px;
+        width: auto;
+    }
+}
+
+code {
+    color: inherit;
+    font-family: var(--mono);
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 999.98px) {
+    .desk {
+        grid-template: "details" "recordings" "file" / minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 599.98px) {
+    .rows > li {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 </style>

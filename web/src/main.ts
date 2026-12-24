@@ -21,7 +21,7 @@ app.component("FontAwesomeIcon", FontAwesomeIcon);
 app.mount("#app");
 
 function checkMobile() {
-    if (window.innerWidth <= 768) {
+    if (window.innerWidth < 768) {
         document.documentElement.classList.add("mobile");
         document.documentElement.classList.remove("desktop");
     } else {

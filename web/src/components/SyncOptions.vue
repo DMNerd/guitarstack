@@ -1,100 +1,74 @@
-<script>
-import { defineComponent } from "vue";
+<script setup lang="ts">
+import { useId } from "vue";
 
-export default defineComponent({
-    props: {
-        syncMethod: {
-            type: String,
-            default: null,
-        },
-        simpleSync: {
-            type: Number,
-            default: 0,
-        },
-        advancedSync: {
-            type: String,
-            default: "",
-        },
-    },
-    emits: ["update:syncMethod", "update:simpleSync", "update:advancedSync"],
-    data() {
-        return {
-            syncMethodInternal: null,
-            simpleSyncInternal: 0,
-            simpleSyncSecond: 0,
-            advancedSyncInternal: "",
-        };
-    },
-    watch: {
-        syncMethodInternal(newMethod) {
-            this.$emit("update:syncMethod", newMethod);
-        },
-        simpleSyncInternal(newSimpleSync) {
-            this.$emit("update:simpleSync", newSimpleSync);
-        },
-        advancedSyncInternal(newAdvancedSync) {
-            this.$emit("update:advancedSync", newAdvancedSync);
-        },
-        simpleSyncSecond(newSecond) {
-            this.simpleSyncInternal = newSecond * 1000;
-        },
-    },
-    mounted() {
-        this.syncMethodInternal = this.syncMethod;
-        this.simpleSyncInternal = this.simpleSync;
-        this.advancedSyncInternal = this.advancedSync;
+defineProps<{ syncMethod: string; simpleSync: number; advancedSync: string }>();
+const emit = defineEmits<{ "update:syncMethod": [method: string]; "update:simpleSync": [ms: number]; "update:advancedSync": [points: string] }>();
 
-        this.simpleSyncSecond = this.simpleSyncInternal / 1000;
-    },
-});
+const id = useId();
+const setStart = (event: Event) => emit("update:simpleSync", Math.round((Number((event.target as HTMLInputElement).value) || 0) * 1000));
 </script>
 
 <template>
-    <div>
-        <select class="form-control mb-3" v-model="syncMethodInternal">
-            <option value="simple">Simple Sync</option>
-            <option value="advanced">Advanced Sync</option>
-        </select>
-
-        <div v-if='syncMethodInternal === "simple"' class="mb-3">
-            1st Bar Start Point (start at {{ simpleSyncSecond }} second)
-
-            <div class="my-2 quiet">
-                Perfect for songs with a consistent tempo and the tab have a correct bpm.
-            </div>
-
-            <input type="number" class="form-control" step="0.1" v-model="simpleSyncSecond">
+    <div class="sync">
+        <div class="views" role="group" aria-label="How the tab follows the recording">
+            <button type="button" :aria-pressed="syncMethod !== 'advanced'" @click="emit('update:syncMethod', 'simple')">One start time</button>
+            <button type="button" :aria-pressed="syncMethod === 'advanced'" @click="emit('update:syncMethod', 'advanced')">Bar by bar</button>
         </div>
 
-        <div v-if='syncMethodInternal === "advanced"' class="mb-3">
-            Advanced Sync Points
-
-            <div class="my-2 quiet">
-                <p>
-                    You can use this to sync the song bar by bar.
-                </p>
-                <p>
-                    \sync {Bar} {Occurence} {Offset}
-                </p>
-                <ul>
-                    <li>Bar: 0 is the first bar</li>
-                    <li>Offset: In milliseconds (ms) (1000ms = 1s)</li>
-                </ul>
-                <p>Visual Tool: <a href="https://alphatab.net/docs/playground" target="_blank">https://alphatab.net/docs/playground</a>, and generate alphaTex Sync Points.</p>
+        <template v-if="syncMethod !== 'advanced'">
+            <div class="start">
+                <label :for="id">The first bar starts at</label>
+                <input :id="id" type="number" class="form-control" step="0.1" :value="simpleSync / 1000" :aria-describedby="id + '-help'" @change="setStart">
+                seconds
             </div>
-
-            <textarea
-                class="form-control"
-                aria-label="Sync points"
-                rows="10"
-                v-model="advancedSyncInternal"
-                :placeholder='"Example:\n" +
-                "\\sync 0 0 36\n" +
-                "\\sync 16 0 35425"'
-            >
-                            </textarea>
-        </div>
+            <p :id="id + '-help'" class="quiet">Enough for a recording with a steady tempo, when the tab has the same tempo.</p>
+        </template>
+        <template v-else>
+            <label :for="id">Sync points</label>
+            <textarea :id="id" class="form-control" rows="6" spellcheck="false" autocapitalize="off" :value="advancedSync" :placeholder="'Example:\n\\sync 0 0 36\n\\sync 16 0 35425'"
+                :aria-describedby="id + '-help'"
+                @input="emit('update:advancedSync', ($event.target as HTMLTextAreaElement).value)"></textarea>
+            <p :id="id + '-help'" class="quiet">
+                One point on each line: <code>\sync</code>, the bar (the first is 0), which time it is played (the first is 0), and the time in milliseconds.
+                <a href="https://alphatab.net/docs/playground" target="_blank" rel="noopener">Make them in alphaTab's playground</a>
+            </p>
+        </template>
     </div>
 </template>
 
-<style scoped lang="scss"></style>
+<style scoped lang="scss">
+.sync {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    .views {
+        max-width: 320px;
+    }
+
+    .start {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+
+        input {
+            width: 84px;
+        }
+    }
+
+    textarea {
+        font-family: var(--mono);
+        font-size: 0.9rem;
+    }
+
+    p {
+        margin: 0;
+    }
+
+    code {
+        color: inherit;
+        font-family: var(--mono);
+    }
+}
+</style>

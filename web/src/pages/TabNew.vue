@@ -1,34 +1,26 @@
 <script>
 import { defineComponent } from "vue";
-import Vue3Dropzone from "@jaxtheprime/vue3-dropzone";
-import "@jaxtheprime/vue3-dropzone/dist/style.css";
 import { notify } from "@kyvg/vue3-notification";
 import { baseURL } from "../app.js";
-import { supportedFormatCommaString } from "../../../shared/common.ts";
+import { supportedFormatList } from "../../../shared/common.ts";
+import FileDrop from "../components/FileDrop.vue";
 
 const alphaTab = await import("@coderline/alphatab");
 
 export default defineComponent({
-    components: { Vue3Dropzone },
+    components: { FileDrop },
     data() {
         return {
-            files: [],
-            supportedFormatCommaString,
+            supportedFormatList,
             isUploading: false,
         };
     },
     methods: {
-        async upload() {
-            if (this.files.length === 0) {
-                notify({ text: "Please select at least one file to upload", type: "error" });
-                return;
-            }
-
+        async upload(files) {
             this.isUploading = true;
 
-            const uploadPromises = this.files.map(async (f) => {
+            const uploadPromises = files.map(async (file) => {
                 try {
-                    const file = f.file;
                     // Try to parse the file with AlphaTab to ensure it's valid
                     const data = await file.arrayBuffer();
 
@@ -58,7 +50,7 @@ export default defineComponent({
                     notify({ text: `Uploaded: ${score.artist} - ${score.title}`, type: "success" });
                     return respData.id;
                 } catch (err) {
-                    notify({ text: `Error with ${f.name}: ${err.message}`, type: "error" });
+                    notify({ text: `Error with ${file.name}: ${err.message}`, type: "error" });
                     return null;
                 }
             });
@@ -70,14 +62,8 @@ export default defineComponent({
                 this.$router.push(`/tab/${firstId}`);
             }
 
-            // Reset Dropzone
             this.isUploading = false;
         },
-        dropzoneError(err) {
-            console.log(err);
-            notify({ text: err.type || "Dropzone error", type: "error" });
-        },
-
         async createEmpty(type) {
             this.isUploading = true;
             try {
@@ -107,59 +93,59 @@ export default defineComponent({
 </script>
 
 <template>
-    <div class="container my-container">
-        <h1 class="mb-3">Upload tabs</h1>
+    <main class="page">
+        <h1>Upload tabs</h1>
+        <div class="desk">
+            <section>
+                <FileDrop button="Choose files" label="Or drop Guitar Pro or MusicXML files here." :formats="supportedFormatList" :megabytes="500" multiple :busy="isUploading" @pick="upload" />
 
-        <Vue3Dropzone
-            v-model="files"
-            :maxFileSize="500"
-            :multiple="true"
-            :maxFiles="10"
-            @error="dropzoneError"
-        >
-            <template #title>Drop Guitar Pro or MusicXML files here</template>
-            <template #description>{{ supportedFormatCommaString }}</template>
-        </Vue3Dropzone>
+                <h2>Start with an empty tab</h2>
+                <div class="empty">
+                    <button type="button" class="btn btn-secondary" :disabled="isUploading" @click='createEmpty("guitar")'>Guitar</button>
+                    <button type="button" class="btn btn-secondary" :disabled="isUploading" @click='createEmpty("bass")'>Bass</button>
+                </div>
+            </section>
 
-        <button
-            @click="upload"
-            class="btn btn-primary w-100 mt-4"
-            :disabled="isUploading"
-        >
-            {{ isUploading ? "Uploading" : "Upload" }}
-        </button>
-
-        <h2 class="mt-5 mb-3">Start with an empty tab</h2>
-        <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-secondary" :disabled="isUploading" @click='createEmpty("guitar")'>Guitar</button>
-            <button type="button" class="btn btn-secondary" :disabled="isUploading" @click='createEmpty("bass")'>Bass</button>
+            <section>
+                <h2>Where to find tabs</h2>
+                <ul class="rows">
+                    <li><a class="row-link" href="https://www.ultimate-guitar.com/" target="_blank" rel="noopener"><span class="what"><span class="title">Ultimate Guitar</span>Some free Guitar Pro files</span></a></li>
+                    <li><a class="row-link" href="https://www.911tabs.com/" target="_blank" rel="noopener"><span class="what"><span class="title">911Tabs</span>Searches many tab sites</span></a></li>
+                    <li>
+                        <a class="row-link" href="https://musescore.com/sheetmusic?instrument=72%2C73&recording_type=free-download" target="_blank" rel="noopener"><span class="what"><span
+                                    class="title">MuseScore, free downloads</span>Some free MusicXML files</span></a>
+                    </li>
+                    <li><a class="row-link" href="https://gprotab.net/" target="_blank" rel="noopener"><span class="what"><span class="title">GProTab</span>Free Guitar Pro files</span></a></li>
+                </ul>
+            </section>
         </div>
-
-        <h2 class="mt-5 mb-3">Where to find tabs</h2>
-
-        <ul class="free-resources">
-            <li><a href="https://www.ultimate-guitar.com/" target="_blank" rel="noopener">Ultimate Guitar</a><br />Some free Guitar Pro files</li>
-            <li><a href="https://www.911tabs.com/" target="_blank" rel="noopener">911Tabs</a><br />Searches many tab sites</li>
-            <li>
-                <a href="https://musescore.com/sheetmusic?instrument=72%2C73&recording_type=free-download" target="_blank" rel="noopener">MuseScore, free downloads</a><br />Some free MusicXML files
-            </li>
-            <li><a href="https://gprotab.net/" target="_blank" rel="noopener">GProTab</a><br />Free Guitar Pro files</li>
-        </ul>
-    </div>
+    </main>
 </template>
 
-<style lang="scss">
-.img-details {
-    opacity: 1 !important;
-    visibility: visible !important;
+<style scoped lang="scss">
+h1 {
+    margin-bottom: 24px;
+    font-size: 2.5rem;
 }
 
-.free-resources {
-    padding: 0;
-    list-style: none;
+h2 {
+    margin-bottom: 12px;
+    font-size: 1.4rem;
 }
 
-.free-resources li {
-    margin-bottom: 15px;
+.desk {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 40px 56px;
+}
+
+.drop {
+    padding: 32px 24px;
+    margin-bottom: 40px;
+}
+
+.empty {
+    display: flex;
+    gap: 8px;
 }
 </style>

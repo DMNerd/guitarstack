@@ -35,14 +35,17 @@ const routes: RouteRecordRaw[] = [
                     {
                         path: "/tab/:id/edit/info",
                         component: TabConfig,
+                        meta: { title: "Edit the tab" },
                     },
                     {
                         path: "/tab/:id/edit/audio",
                         component: TabConfig,
+                        meta: { title: "Edit the tab" },
                     },
                     {
                         path: "/tab/:id/edit/tab-file",
                         component: TabConfig,
+                        meta: { title: "Edit the tab" },
                     },
                     {
                         name: "tabNew",
