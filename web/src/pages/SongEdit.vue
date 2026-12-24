@@ -200,7 +200,16 @@ function wordKey(event: KeyboardEvent) {
 // ---- Names, notes and copied chords
 
 const insertOpen = ref(false);
-const chorus = computed(() => blocks.value.find((b) => isChorus(doc.value, b))?.name);
+const inserts = computed(() => {
+    const chorus = blocks.value.find((b) => isChorus(doc.value, b))?.name;
+    return [...["Verse", "Chorus", "Bridge", "Intro", "Solo"].map((n) => ({ what: n, label: n })), ...chorus ? [{ what: "again", label: `${chorus} again` }] : [], { what: "Note", label: "Note" }];
+});
+/** There is room for them above the song. Else they come up from below. */
+const wide = ref(false);
+const room = matchMedia("(min-width: 1100px)"), measureRoom = () => wide.value = room.matches;
+measureRoom();
+onMounted(() => room.addEventListener("change", measureRoom));
+onBeforeUnmount(() => room.removeEventListener("change", measureRoom));
 
 function insert(what: string) {
     const line = what === "again" ? "{chorus}" : what === "Note" ? "{comment: }" : `[${nextName(doc.value, what)}]`;
@@ -220,6 +229,13 @@ const copying = computed(() => {
     const i = blocks.value.findIndex((b) => b.lines.some((l) => l.start <= caret.value && caret.value <= l.start + l.text.length)), from = i < 0 ? null : chordsFrom(blocks.value, i);
     return from && { from, to: blocks.value[i], name: from.name || `“${firstWords(from.lines.find((l) => l.kind === "words" && l.text.trim())!.text)}”` };
 });
+
+function copyHere() {
+    if (copying.value) {
+        change(copyChords(doc.value, copying.value.from, copying.value.to));
+        insertOpen.value = false;
+    }
+}
 
 /** Chords typed among the words become real ones. */
 function takeIn() {
@@ -543,6 +559,9 @@ onBeforeUnmount(() => removeEventListener("beforeunload", warn));
             <div class="tools">
                 <button v-if="!asText" type="button" class="btn btn-secondary" :disabled="!past.length" @click="undo">Undo</button>
                 <button v-if="!asText" type="button" class="btn btn-secondary" :disabled="!future.length" @click="redo">Redo</button>
+                <div v-if="wide && !asText" class="names" role="group" aria-label="Insert where you write" @mousedown.prevent>
+                    <button v-for="i in inserts" :key="i.what" type="button" class="btn btn-secondary" @click="insert(i.what)">{{ i.label }}</button>
+                </div>
                 <router-link class="btn btn-secondary cancel" :to="id ? songURL(id) : '/songs'">Cancel</router-link>
                 <button class="btn btn-primary" type="button" :disabled="saving" @click="save">{{ saving ? "Saving" : "Save" }}</button>
                 <p v-if="error" role="alert">{{ error }}</p>
@@ -585,6 +604,7 @@ onBeforeUnmount(() => removeEventListener("beforeunload", warn));
                             role="status">{{ at === null ? `Click above a word to give it a chord, or press ${shortcut} while you write.` : word ? `Chord over “${word}”` : inRow ? "Chord in this line" : "Chord at the end of the line" }}</p>
                         <button type="button" class="btn btn-secondary done" @click="commit() && (at = null)">Done</button>
                         <p v-if="wrong" class="wrong" role="alert">{{ wrong }}</p>
+                        <button v-if="wide && copying && at === null" type="button" class="link" @mousedown.prevent @click="copyHere">Use the chords of {{ copying.name }} here</button>
                         <div class="choose" role="group" aria-label="Chords to choose from" @mousedown.prevent>
                             <button v-for="c in fitting" :key="c" type="button" class="btn btn-secondary" :disabled="at === null" :aria-pressed="here?.chord === c"
                                 @click="put(c)">{{ show(c) }}</button>
@@ -599,16 +619,13 @@ onBeforeUnmount(() => removeEventListener("beforeunload", warn));
                             <button type="button" class="btn btn-secondary" :disabled="!here" @click="put('')">Remove</button>
                         </div>
                     </aside>
-                    <div class="insert" :class="{ open: insertOpen && at === null }" @mousedown.prevent>
+                    <div v-if="!wide && insertOpen && at === null" class="insert" @mousedown.prevent>
                         <h2 id="insert">Insert where you write</h2>
-                        <button type="button" class="btn btn-secondary done" @click="insertOpen = false">Done</button>
+                        <button type="button" class="btn btn-secondary" @click="insertOpen = false">Done</button>
                         <div role="group" aria-labelledby="insert">
-                            <button v-for="n in ['Verse', 'Chorus', 'Bridge', 'Intro', 'Solo']" :key="n" type="button" class="btn btn-secondary" @click="insert(n)">{{ n }}</button>
-                            <button v-if="chorus" type="button" class="btn btn-secondary" @click="insert('again')">{{ chorus }} again</button>
-                            <button type="button" class="btn btn-secondary" @click="insert('Note')">Note</button>
+                            <button v-for="i in inserts" :key="i.what" type="button" class="btn btn-secondary" @click="insert(i.what)">{{ i.label }}</button>
                         </div>
-                        <button v-if="copying" type="button" class="link"
-                            @click="change(copyChords(doc, copying.from, copying.to)), insertOpen = false">Use the chords of {{ copying.name }} here</button>
+                        <button v-if="copying" type="button" class="link" @click="copyHere">Use the chords of {{ copying.name }} here</button>
                     </div>
                     <div v-if="at === null && !insertOpen" class="dock" @mousedown.prevent>
                         <p class="quiet">Tap above a word for a chord.</p>
@@ -677,6 +694,13 @@ p {
         margin-left: auto;
     }
 
+    .names {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-left: 24px;
+    }
+
     p {
         flex: 1 1 100%;
     }
@@ -725,26 +749,6 @@ p {
     &:focus-within {
         border-color: var(--chord);
         box-shadow: inset 0 0 0 1px var(--chord);
-    }
-}
-
-.insert {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-
-    h2 {
-        margin: 0;
-        font-family: inherit;
-        font-size: 1rem;
-        font-weight: 600;
-        color: var(--muted);
-    }
-
-    [role="group"] {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
     }
 }
 
@@ -847,22 +851,30 @@ p {
         background: var(--panel);
     }
 
-    .insert:not(.open),
     .chords:not(.open) {
         display: none;
     }
 
     .insert {
-        flex-flow: row wrap;
+        display: flex;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
+        gap: 12px;
 
-        [role="group"] {
-            flex-basis: 100%;
+        h2 {
+            margin: 0;
+            font-family: inherit;
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--muted);
         }
 
-        .done {
-            display: inline-flex;
+        [role="group"] {
+            display: flex;
+            flex: 1 0 100%;
+            flex-wrap: wrap;
+            gap: 8px;
         }
     }
 
