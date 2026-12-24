@@ -108,7 +108,7 @@ export default defineComponent({
 
 <template>
     <div class="container my-container">
-        <div class="display-6 mb-4 mt-5">Upload Guitar Pro or MusicXML files</div>
+        <h1 class="mb-3">Upload tabs</h1>
 
         <Vue3Dropzone
             v-model="files"
@@ -117,8 +117,8 @@ export default defineComponent({
             :maxFiles="10"
             @error="dropzoneError"
         >
-            <template #title>Drop your tabs here</template>
-            <template #description>Supports {{ supportedFormatCommaString }}</template>
+            <template #title>Drop Guitar Pro or MusicXML files here</template>
+            <template #description>{{ supportedFormatCommaString }}</template>
         </Vue3Dropzone>
 
         <button
@@ -126,30 +126,24 @@ export default defineComponent({
             class="btn btn-primary w-100 mt-4"
             :disabled="isUploading"
         >
-            {{ isUploading ? "Uploading..." : "Upload" }}
+            {{ isUploading ? "Uploading" : "Upload" }}
         </button>
 
-        <ul class="mt-3">
-            <li>
-                <a href="#" @click.prevent='createEmpty("bass")' class="me-3">Create Empty Bass Tab</a>
-            </li>
-            <li>
-                <a href="#" @click.prevent='createEmpty("guitar")'>Create Empty Guitar Tab</a>
-            </li>
-        </ul>
+        <h2 class="mt-5 mb-3">Start with an empty tab</h2>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-secondary" :disabled="isUploading" @click='createEmpty("guitar")'>Guitar</button>
+            <button type="button" class="btn btn-secondary" :disabled="isUploading" @click='createEmpty("bass")'>Bass</button>
+        </div>
 
-        <div></div>
-
-        <h4 class="mt-5">Free Resources</h4>
+        <h2 class="mt-5 mb-3">Where to find tabs</h2>
 
         <ul class="free-resources">
-            <li><a href="https://www.ultimate-guitar.com/" target="_blank" rel="noopener">Ultimate Guitar</a><br />Some free tabs in *.gp format</li>
-            <li><a href="https://www.911tabs.com/" target="_blank" rel="noopener">911Tabs</a><br />Search engine for tabs</li>
+            <li><a href="https://www.ultimate-guitar.com/" target="_blank" rel="noopener">Ultimate Guitar</a><br />Some free Guitar Pro files</li>
+            <li><a href="https://www.911tabs.com/" target="_blank" rel="noopener">911Tabs</a><br />Searches many tab sites</li>
             <li>
-                <a href="https://musescore.com/sheetmusic?instrument=72%2C73&recording_type=free-download" target="_blank" rel="noopener">MuseScore (Free Download filtered)</a><br />Some free tabs in
-                MusicXML format
+                <a href="https://musescore.com/sheetmusic?instrument=72%2C73&recording_type=free-download" target="_blank" rel="noopener">MuseScore, free downloads</a><br />Some free MusicXML files
             </li>
-            <li><a href="https://gprotab.net/" target="_blank" rel="noopener">GProTab</a><br />Free Guitar Pro tabs in *.gp format</li>
+            <li><a href="https://gprotab.net/" target="_blank" rel="noopener">GProTab</a><br />Free Guitar Pro files</li>
         </ul>
     </div>
 </template>
@@ -158,6 +152,11 @@ export default defineComponent({
 .img-details {
     opacity: 1 !important;
     visibility: visible !important;
+}
+
+.free-resources {
+    padding: 0;
+    list-style: none;
 }
 
 .free-resources li {

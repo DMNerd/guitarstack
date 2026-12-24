@@ -125,6 +125,7 @@ onMounted(() => {
 
 <template>
     <main class="page">
+        <h1 class="visually-hidden">Find a song</h1>
         <form role="search" @submit.prevent="freetar !== undefined && searchOn(providers[0])">
             <label for="find">Song or artist</label>
             <input id="find" ref="input" v-model="query" type="search" autocomplete="off" enterkeyhint="search" :autofocus="!route.query.q">
