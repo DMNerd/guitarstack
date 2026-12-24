@@ -77,6 +77,8 @@ test.describe("links to Tuning Visualizer", () => {
         const pick = async (name: string) => {
             await page.click(".track-selector .button");
             await page.locator(".track-list .name", { hasText: name }).click();
+            // The list closes once the track is there; drums load the whole score again
+            await expect(page.locator(".track-list")).toBeHidden();
         };
         await pick("Rhythm guitar");
         await expect(showLink(page)).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.E`);
