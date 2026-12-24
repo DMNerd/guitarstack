@@ -30,8 +30,11 @@ test.describe("without internet", () => {
         await expect(songRow(page)).toBeVisible();
         await kept(page);
         // The first page was opened before the service worker took over
+        // Also waits for the copy that the reload makes, so that a test can change songs after it
+        const copied = page.waitForResponse("**/api/library/copy*");
         await page.reload();
         await expect(songRow(page)).toBeVisible();
+        await copied;
     });
 
     test.afterEach(async ({ page, context }) => {

@@ -14,11 +14,17 @@ export async function api<T>(path: string, body?: unknown, method = body === und
             credentials: "include",
             headers: body === undefined ? {} : { "Content-Type": "application/json" },
             body: body === undefined ? undefined : JSON.stringify(body),
+            redirect: "manual",
             signal: patience ? AbortSignal.timeout(patience) : undefined,
         });
     } catch {
         offline.value = true;
         throw new Error(unreachable);
+    }
+    // Guitarstack never redirects these. A login page in front of it does, once that login has run out.
+    if (res.type === "opaqueredirect") {
+        offline.value = false;
+        throw new Error("Your login has run out. Reload the page to log in again.");
     }
     const data = await res.json().catch(() => null);
     // Guitarstack always answers with JSON. A proxy whose server is down does not, nor does the login page of a public Wi-Fi.
