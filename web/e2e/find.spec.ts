@@ -102,4 +102,22 @@ test.describe("find", () => {
         await page.getByRole("button", { name: "Log in", exact: true }).click();
         await expect(page.getByLabel("Title")).toHaveValue("Before Login");
     });
+
+    test("the key can be picked, stepped and put back", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await paste(page, "Any Key", chords);
+        const key = page.locator("#song-key"), first = page.locator(".chord").first();
+        await expect(key.locator("option")).toHaveCount(12);
+        await key.selectOption("A");
+        await expect(first).toHaveText(/^A\s*$/);
+        await page.getByRole("button", { name: "Key up" }).click();
+        await expect(first).toHaveText(/^Bb\s*$/);
+        await page.reload();
+        await expect(first).toHaveText(/^Bb\s*$/);
+        await page.getByRole("button", { name: "Back to G" }).click();
+        await expect(first).toHaveText(/^G\s*$/);
+        await page.getByRole("button", { name: "Key down" }).click();
+        await expect(first).toHaveText(/^(F#|Gb)\s*$/);
+    });
 });

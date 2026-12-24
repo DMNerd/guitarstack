@@ -62,13 +62,15 @@ const speed = ref(read("song-speed", 4));
 watch(size, (v) => localStorage.setItem("song-size", String(v)));
 watch(speed, (v) => localStorage.setItem("song-speed", String(v)));
 
-const key = computed(() => {
-    const from = songKey(sheet.value), moved = transposeChord(from, keyInterval(from, steps.value));
-    return german ? toGerman(moved) : moved;
+/** The keys to choose from, by the semitones up from the song's own key, which comes first. */
+const keys = computed(() => {
+    const from = songKey(sheet.value);
+    return from ? Array.from({ length: 12 }, (_, up) => transposeChord(from, keyInterval(from, up))).map((k) => german ? toGerman(k) : k) : [];
 });
+const within = (n: number) => ((n % 12) + 12) % 12;
 
-function changeKey(by: number) {
-    steps.value = (steps.value + by) % 12;
+function setKey(up: number) {
+    steps.value = within(up);
     if (steps.value) {
         localStorage.setItem(`song-key:${id.value}`, String(steps.value));
     } else {
@@ -139,7 +141,7 @@ async function open() {
     if (!wanted) {
         return;
     }
-    steps.value = Number(localStorage.getItem(`song-key:${wanted}`)) || 0;
+    steps.value = within(Number(localStorage.getItem(`song-key:${wanted}`)) || 0);
     try {
         const answer = await api<{ content: string; tabId?: string; youtube?: string }>(`/song/${encodeURIComponent(wanted)}`);
         if (id.value === wanted) {
@@ -259,11 +261,14 @@ onBeforeUnmount(stop);
                     </div>
 
                     <div class="controls">
-                        <div role="group" aria-label="Key">
-                            <span class="quiet">Key</span>
-                            <button type="button" class="btn btn-secondary" aria-label="Key down" @click="changeKey(-1)">−</button>
-                            <output>{{ key || "?" }}</output>
-                            <button type="button" class="btn btn-secondary" aria-label="Key up" @click="changeKey(1)">+</button>
+                        <div v-if="keys.length" role="group" aria-label="Key">
+                            <label class="quiet" for="song-key">Key</label>
+                            <button type="button" class="btn btn-secondary" aria-label="Key down" @click="setKey(steps - 1)">−</button>
+                            <select id="song-key" class="form-select" :value="steps" @change="setKey(Number(($event.target as HTMLSelectElement).value))">
+                                <option v-for="(k, up) in keys" :key="up" :value="up">{{ k }}</option>
+                            </select>
+                            <button type="button" class="btn btn-secondary" aria-label="Key up" @click="setKey(steps + 1)">+</button>
+                            <button v-if="steps" type="button" class="reset" @click="setKey(0)">Back to {{ keys[0] }}</button>
                         </div>
                         <div role="group" aria-label="Text size">
                             <span class="quiet">Text size</span>
@@ -437,6 +442,27 @@ onBeforeUnmount(stop);
     width: 44px;
     padding: 0;
     font-size: 1.2rem;
+}
+
+.controls select {
+    width: 88px;
+    padding: 0 28px 0 10px;
+    background-position: right 8px center;
+    font-weight: 600;
+}
+
+.reset {
+    min-height: 44px;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: var(--chord);
+    text-decoration: underline;
+    white-space: nowrap;
+
+    &:hover {
+        color: var(--text);
+    }
 }
 
 output {
