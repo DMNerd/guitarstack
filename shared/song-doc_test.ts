@@ -202,3 +202,9 @@ Deno.test("a line of chords is rewritten", () => {
     const doc = setChordRow(readDoc("[C][G]\n[F]la"), 0, ["C", "G", "Am"]);
     assert.equal(writeDoc(doc), "[C] [G] [Am]\n[F]la\n");
 });
+
+Deno.test("a note keeps the space after a word, so that it can be typed", () => {
+    for (const note of ["", "Play ", "Play  it: twice", " slowly"]) {
+        assert.deepEqual(parts(readDoc(`One\n\n{comment: ${note}}\n`)).at(-1), ["", `comment:${note}`]);
+    }
+});

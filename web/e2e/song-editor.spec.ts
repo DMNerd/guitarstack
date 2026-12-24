@@ -97,11 +97,11 @@ test.describe("song editor", () => {
         await words(page).nth(1).click();
         await parts.getByRole("button", { name: "Refrén again" }).click();
         await parts.getByRole("button", { name: "Note" }).click();
-        await page.keyboard.type("Slowly");
-        await parts.getByRole("button", { name: "Move Slowly up" }).click();
+        await page.keyboard.type("Slowly, two times");
+        await parts.getByRole("button", { name: /^Move Slowly.* up$/ }).click();
         await page.getByLabel("Give this part a name").fill("Sloka 1");
         await page.getByLabel("Give this part a name").press("Enter");
-        expect(await source(page)).toContain("{start_of_verse: Sloka 1}\nThe morning train\n{end_of_verse}\n\n{comment: Slowly}\n\n{chorus}\n");
+        expect(await source(page)).toContain("{start_of_verse: Sloka 1}\nThe morning train\n{end_of_verse}\n\n{comment: Slowly, two times}\n\n{chorus}\n");
         await page.getByRole("button", { name: "Save", exact: true }).click();
         const again = page.locator("details", { hasText: "Refrén" });
         await expect(again.getByText("Carry")).toBeHidden();

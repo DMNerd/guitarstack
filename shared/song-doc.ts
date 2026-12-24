@@ -484,6 +484,9 @@ export interface SongPart {
     segments: Segment[];
 }
 
+/** A note as it is typed. The space after a word must stay, or the next word can't be started. */
+const asTyped = (note: string) => /:\s?(.*)\}\s*$/.exec(note)?.[1] ?? "";
+
 /**
  * The same blocks as in `docBlocks`, together with their empty lines, so that nothing jumps while someone types.
  * Between two parts stands one empty line that belongs to neither.
@@ -536,7 +539,7 @@ export function songParts(doc: SongDoc): SongPart[] {
             continue;
         }
         const kind = !line ? tab ? "skip" : "blank" : line.kind === "comment" && /^\s*\{\s*chorus\b/i.test(text) ? "repeat" : line.kind === "words" && !text.trim() ? "chords" : line.kind;
-        rows.push({ from, to, kind, text: kind === "comment" || kind === "repeat" ? line!.text : text });
+        rows.push({ from, to, kind, text: kind === "comment" ? asTyped(text) : kind === "repeat" ? line!.text : text });
     }
     close(true);
     return parts;
