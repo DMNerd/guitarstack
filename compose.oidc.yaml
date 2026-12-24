@@ -1,0 +1,16 @@
+# Sign-in for Dissonance with an OpenID Connect provider such as Authelia.
+services:
+  dissonance:
+    environment:
+      GUEST_ACCESS: "off"
+      TRUSTED_PROXY: "*"
+      OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER in .env}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-dissonance}
+      OIDC_CLIENT_SECRET_PATH: /run/secrets/oidc
+      OIDC_TOKEN_AUTH: ${OIDC_TOKEN_AUTH:-post}
+      OIDC_SCOPE: openid profile email groups
+      OIDC_ADMIN_GROUPS: ${OIDC_ADMIN_GROUPS:-admins}
+      OIDC_ALLOWED_GROUPS: ${OIDC_ALLOWED_GROUPS:-admins}
+      OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-single sign-on}
+    volumes:
+      - ${OIDC_SECRET_FILE:-./secrets/oidc}:/run/secrets/oidc:ro

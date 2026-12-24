@@ -1,0 +1,52 @@
+name: guitarstack
+
+services:
+  gateway:
+    image: ghcr.io/dmnerd/guitarstack-gateway:${GATEWAY_VERSION:-0.1.0}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      FREETAR_URL: ${FREETAR_URL:-http://localhost:8083}
+    ports:
+      - "${BIND:-127.0.0.1}:${DISSONANCE_PORT:-8081}:8081"
+      - "${BIND:-127.0.0.1}:${MYTABS_PORT:-8082}:8082"
+      - "${BIND:-127.0.0.1}:${FREETAR_PORT:-8083}:8083"
+    depends_on: [dissonance, mytabs, freetar]
+
+  dissonance:
+    image: ghcr.io/dmnerd/dissonance:${DISSONANCE_VERSION:-1.2.1-1}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      TZ: ${TZ:-UTC}
+      PUBLIC_URL: ${DISSONANCE_URL:-http://localhost:8081}
+    volumes:
+      - ${SONGS_DIR:-songs}:/songs
+
+  mytabs:
+    image: ghcr.io/dmnerd/its-mytabs:${MYTABS_VERSION:-1.8.0-1}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${TABS_DIR:-tabs}:/app/data
+
+  freetar:
+    image: ghcr.io/dmnerd/freetar:${FREETAR_VERSION:-0.24.0-1}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TZ: ${TZ:-UTC}
+      FREETAR_DISSONANCE_URL: ${DISSONANCE_URL:-http://localhost:8081}
+      FREETAR_MYTABS_URL: ${MYTABS_URL:-http://localhost:8082}
+
+volumes:
+  songs:
+  tabs:

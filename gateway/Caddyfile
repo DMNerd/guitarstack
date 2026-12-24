@@ -1,0 +1,47 @@
+# One port per app. The save pages live under /bridge/ on the app that receives the song,
+# so they use that app's own sign-in.
+{
+	admin off
+	auto_https off
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+(bridge) {
+	handle /bridge/config.js {
+		header Content-Type "text/javascript; charset=utf-8"
+		header Cache-Control no-cache
+		respond `window.GUITARSTACK = { freetar: "{$FREETAR_URL}" };`
+	}
+	handle /bridge/* {
+		root * /srv
+		header Cache-Control no-cache
+		file_server
+	}
+}
+
+# Dissonance
+:8081 {
+	import bridge
+	handle {
+		reverse_proxy dissonance:8080
+	}
+}
+
+# It's MyTabs. Its save page reads the tab text from Freetar.
+:8082 {
+	handle /bridge/freetar/tab/* {
+		uri strip_prefix /bridge/freetar
+		reverse_proxy freetar:22000
+	}
+	import bridge
+	handle {
+		reverse_proxy mytabs:47777
+	}
+}
+
+# Freetar
+:8083 {
+	reverse_proxy freetar:22000
+}
