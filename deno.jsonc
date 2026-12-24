@@ -1,5 +1,5 @@
 {
-    "version": "0.7.0",
+    "version": "0.8.0",
 
     "unstable": [
         "fmt-component",
@@ -54,7 +54,7 @@
     },
 
     "imports": {
-        "@dmnerd/microtonal": "npm:@dmnerd/microtonal@0.7.0",
+        "@dmnerd/microtonal": "npm:@dmnerd/microtonal@0.8.0",
         "@coderline/alphatab": "npm:@coderline/alphatab@1.8.4",
         "@foleyjs/core": "npm:@foleyjs/core@~2.7.0",
         "@hono/hono": "jsr:@hono/hono@~4.9.12",
@@ -75,7 +75,7 @@
         "cheerio": "npm:cheerio@~1.1.2",
         "sanitize-filename": "npm:sanitize-filename@~1.6.3",
         "socket.io": "npm:socket.io@~4.8.3",
-        "wasm-media-encoders": "npm:wasm-media-encoders@~0.7.0",
+        "wasm-media-encoders": "npm:wasm-media-encoders@~0.8.0",
         "zod": "npm:zod@~4.1.13"
     }
 }
