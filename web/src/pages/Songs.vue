@@ -5,6 +5,7 @@ import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from ".
 import { api, message, type SongInfo, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
+import PartSwitch from "../components/PartSwitch.vue";
 
 const route = useRoute(), router = useRouter();
 const german = getSetting().germanNotes;
@@ -98,6 +99,10 @@ async function open() {
         if (id.value === wanted) {
             content.value = answer.content;
             tabId.value = answer.tabId;
+            if (answer.tabId) {
+                // Has the player ready before someone switches to the tab
+                import("./Tab.vue");
+            }
             scrollTo({ top: 0 });
         }
     } catch (e) {
@@ -177,8 +182,8 @@ onBeforeUnmount(stop);
                             <h1>{{ sheet.title || id }}</h1>
                             <p>
                                 {{ sheet.artist }}<template v-if="sheet.capo">{{ sheet.artist ? ", " : "" }}capo {{ sheet.capo }}</template>
-                                <router-link v-if="tabId" class="other" :to="`/tab/${tabId}`">Open the tab</router-link>
                             </p>
+                            <PartSwitch :song-id="id" :tab-id="tabId" now="chords" />
                         </div>
                         <button v-if="!scrolling" type="button" class="btn btn-primary scroll" @click="start">Start scrolling</button>
                     </div>
@@ -261,10 +266,6 @@ onBeforeUnmount(stop);
     display: none;
     align-items: center;
     min-height: 44px;
-}
-
-.other {
-    margin-left: 12px;
 }
 
 .controls {

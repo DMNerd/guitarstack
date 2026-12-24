@@ -4,12 +4,13 @@
 import * as GermanNotation from "@dmnerd/microtonal/german-notation";
 import * as Key from "@dmnerd/microtonal/key";
 import * as Note from "@dmnerd/microtonal/note";
+import { isStaffLine } from "./tab2xml.ts";
 
 // Root, quality, optional bass. The quality alphabet keeps words like "Dad" out.
 const CHORD = /^([A-H][#b]?)((?:maj|min|mi|dim|aug|sus|add|no|omit|alt|M|m|\+|°|ø|o|\d|\(|\)|#|b|-|,)*)(?:\/([A-H][#b]?))?$/;
 const MARKER = /^(?:n\.?\s?c\.?|\|+:?|:?\|+|x\d+|\(x\d+\)|\d+x|\(\d+x\)|[-–—*/%~>.]+|\(|\))$/i;
 const SECTION = /^\s*\[(?!\/?(?:ch|tab)\])([^\]\[]{1,40})\]\s*$/i;
-const STAFF = /^\s*[a-gA-G][#b]?\s*[|:][-0-9|xhpbr/\\~()<>.=^ ]{4,}/;
+const DIVIDER = /^\s*([*=_~-])\1{4,}\s*$/;
 const MINOR = /^(?:m(?!aj)|-)/;
 
 export function isChord(text: string): boolean {
@@ -62,12 +63,13 @@ interface Item {
 }
 type Line =
     | { kind: "blank" }
+    | { kind: "divider" }
     | { kind: "section"; name: string }
     | { kind: "tab"; text: string }
     | { kind: "text"; text: string; inline: boolean }
     | { kind: "chords"; items: Item[] };
 
-function parseSourceLine(raw: string): Line {
+function parseSourceLine(raw: string, inTab: boolean): Line {
     const line = raw.replace(/\t/g, "    ").replace(/\[\/?tab\]/gi, "").trimEnd();
     if (!line.trim()) {
         return { kind: "blank" };
@@ -87,8 +89,11 @@ function parseSourceLine(raw: string): Line {
         pos = m.index + m[0].length;
     }
     plain += line.slice(pos);
-    if (STAFF.test(plain)) {
+    if (isStaffLine(plain, inTab)) {
         return { kind: "tab", text: plain };
+    }
+    if (DIVIDER.test(plain)) {
+        return { kind: "divider" };
     }
 
     let items: (Item & { marker: boolean })[] = [];
@@ -147,7 +152,14 @@ function sectionType(name: string): string {
 }
 
 function bodyToChordPro(content: string): string {
-    const lines = content.replace(/\r\n?/g, "\n").split("\n").map(parseSourceLine);
+    const raw = content.replace(/\r\n?/g, "\n").split("\n"), lines: Line[] = [];
+    raw.forEach((line) => lines.push(parseSourceLine(line, lines.at(-1)?.kind === "tab")));
+    // Chord names over a tab stay above their notes
+    lines.forEach((l, i) => {
+        if (l.kind === "chords" && lines[i + 1]?.kind === "tab") {
+            lines[i] = { kind: "tab", text: raw[i].replace(/\[\/?(?:ch|tab)\]/gi, "").trimEnd() };
+        }
+    });
     const out: string[] = [];
     let env = "", inTab = false;
     // Lines before the first section are notes, but only if the song has sections
@@ -181,6 +193,11 @@ function bodyToChordPro(content: string): string {
             env = sectionType(l.name);
             out.push(`{start_of_${env}: ${l.name.replace(/[{}]/g, "")}}`);
             started = true;
+        } else if (l.kind === "divider") {
+            // What follows a line across the page is a remark, until the next section
+            started = !env;
+            close();
+            out.push("");
         } else if (l.kind === "blank") {
             if (out.length && out.at(-1) !== "" && !out.at(-1)!.startsWith("{start_of")) {
                 out.push("");
@@ -261,6 +278,7 @@ export interface Sheet {
     artist: string;
     key: string;
     capo: number;
+    tuning: string;
     source: string;
     sections: Section[];
 }
@@ -321,7 +339,7 @@ export function toWords(line: string): Word[] {
 }
 
 export function parseChordPro(content: string): Sheet {
-    const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, source: "", sections: [] };
+    const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, tuning: "", source: "", sections: [] };
     let section: Section | null = null, inTab = false;
     const add = (line: SheetLine) => {
         if (!section) {
@@ -340,9 +358,14 @@ export function parseChordPro(content: string): Sheet {
             } else if (name === "capo") {
                 sheet.capo = parseInt(value) || 0;
             } else if (name === "comment") {
+                sheet.tuning ||= /^Tuning:\s*(.+)$/i.exec(value)?.[1] ?? "";
                 add({ kind: "comment", text: value });
             } else if (name === "start_of_tab") {
                 inTab = true;
+                // Two tabs in a row keep a space between them
+                if (section?.lines.at(-1)?.kind === "tab") {
+                    add({ kind: "tab", text: "" });
+                }
             } else if (name === "end_of_tab") {
                 inTab = false;
             } else if (name.startsWith("start_of_")) {

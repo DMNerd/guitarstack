@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { login, waitForDemoTab } from "./helpers.ts";
 
@@ -30,8 +31,43 @@ test.describe("find", () => {
         const song = "Title: Handed Over\nArtist: Traditional\nCapo: 2\n\n[Verse 1]\nG        C\nla la la la la";
         await page.goto(`/songs/new#text=${encodeURIComponent(song)}`);
         await expect(page.getByLabel("Title")).toHaveValue("Handed Over");
-        await page.getByRole("button", { name: "Save to Songs" }).click();
+        await page.getByRole("button", { name: "Save", exact: true }).click();
         await expect(page.getByRole("heading", { name: "Handed Over" })).toBeVisible();
         await expect(page.locator(".chord", { hasText: "C" })).toBeVisible();
+    });
+
+    const staff = "e|--0-1-3-0-|\nB|--1-----1-|\nG|--0-----0-|\nD|--2-----2-|\nA|--3-----3-|\nE|----------|";
+    const chords = "[Verse 1]\nG        C\nla la la la la";
+
+    async function paste(page: Page, title: string, song: string) {
+        await page.goto(`/songs/new#text=${encodeURIComponent(`Title: ${title}\nArtist: Traditional\n\n${song}`)}`);
+        await expect(page.getByLabel("Title")).toHaveValue(title);
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+    }
+
+    async function switchBothWays(page: Page, title: string) {
+        const parts = page.getByRole("navigation", { name: "Parts of this song" });
+        await parts.getByRole("link", { name: "Tab" }).click();
+        await expect(page).toHaveURL(/\/tab\/\d+$/);
+        await expect(page.getByRole("heading", { name: title })).toBeVisible();
+        await expect(parts.getByRole("link", { name: "Tab" })).toHaveAttribute("aria-current", "page");
+        await parts.getByRole("link", { name: "Chords" }).click();
+        await expect(page.locator(".chord", { hasText: "C" }).first()).toBeVisible();
+    }
+
+    test("a song with chords and a tab has both", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await paste(page, "Both At Once", `[Intro]\n${staff}\n\n${chords}`);
+        await switchBothWays(page, "Both At Once");
+    });
+
+    test("chords and tab saved one after the other belong together", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await paste(page, "Saved Apart", staff);
+        await expect(page).toHaveURL(/\/tab\/\d+$/);
+        await paste(page, "Saved Apart", chords);
+        await switchBothWays(page, "Saved Apart");
     });
 });

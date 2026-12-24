@@ -22,9 +22,14 @@ function staffLine(l) {
     return { label, body, start: l.length - m[3].length - 0, tail };
 }
 
+/** Whether a line is one string of a text tab. Without a string name, a line of only dashes counts inside a tab only. */
+export function isStaffLine(line: string, inTab = false): boolean {
+    return /^\s*[a-gA-G][#b]?\s*[|:][-0-9|xhpbr/\\~()<>.=^ ]{4,}/.test(line) || (staffLine(line) !== null && (inTab || /[\d|]/.test(line)));
+}
+
 function systems(text) {
     const out = [];
-    let cur = [], title = "", pending = "";
+    let cur = [], title = "", pending = "", others = 0;
     const flush = () => {
         if (cur.length >= 4) {
             const n = cur.length, size = n <= 8 ? n : n % 6 === 0 ? 6 : n % 4 === 0 ? 4 : n % 7 === 0 ? 7 : n % 5 === 0 ? 5 : 0;
@@ -40,7 +45,19 @@ function systems(text) {
             continue;
         }
         flush();
-        if ((title = /^\s*[\[(]([^\])]{2,40})[\])]\s*:?\s*$/.exec(l)) && !/^x?\d+x?$/i.test(title[1])) pending = title[1];
+        if ((title = /^\s*[\[(]([^\])]{2,40})[\])]\s*:?\s*$/.exec(l)) && !/^x?\d+x?$/i.test(title[1])) {
+            pending = title[1];
+            others = 0;
+        } else if (l.trim()) {
+            // "Here's a solo from the live version" names the next tab; after a few lines of words, the last heading no longer does
+            const named = /\b(intro|solo|riff|lick|interlude|outro)\b/i.exec(l);
+            if (named) {
+                pending = named[1][0].toUpperCase() + named[1].slice(1).toLowerCase();
+                others = 0;
+            } else if (++others >= 3) {
+                pending = "";
+            }
+        }
     }
     flush();
     return out;

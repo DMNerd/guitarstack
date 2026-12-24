@@ -1,20 +1,10 @@
 // Routes for finding songs and for the chord songbook. Everything here needs a login.
 import { Context, Hono } from "@hono/hono";
-import * as z from "zod";
-import { tabToMusicXML } from "../shared/tab2xml.ts";
+import { type SongParts, songParts } from "../shared/parts.ts";
 import { checkLogin } from "./auth.ts";
 import { getSong, search } from "./find.ts";
-import { createSong, deleteSong, getSongFile, listSongs, sameSong, updateSong } from "./songs.ts";
+import { checkSong, createSong, deleteSong, getSongFile, listSongs, sameSong, updateSong } from "./songs.ts";
 import { createTab, getAllTabs } from "./tab.ts";
-
-const PastedTabSchema = z.object({
-    title: z.string().trim().min(1, "The tab needs a title.").max(200),
-    artist: z.string().trim().max(200).default(""),
-    text: z.string().min(1).max(500_000, "The tab is too long."),
-    tuning: z.string().max(40).optional(),
-    capo: z.number().int().min(0).max(24).optional(),
-    source: z.string().max(500).optional(),
-});
 
 type Fail = (c: Context, e: unknown) => Response;
 
@@ -24,6 +14,17 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
     const next = saving.then(job, job);
     saving = next.catch(() => {});
     return next;
+}
+
+/** Saves the tab inside a song as a tab that plays. */
+async function saveTab({ sheet, tab }: SongParts): Promise<string | undefined> {
+    return tab ? await createTab(new TextEncoder().encode(tab.xml), "musicxml", sheet.title, sheet.artist, `${sheet.title}.musicxml`, sheet.source || "text") : undefined;
+}
+
+/** The tab for a song. One that was uploaded beats one made from text. */
+async function tabOf(song: { title: string; artist: string }) {
+    const tabs = await getAllTabs();
+    return sameSong(song, tabs.filter((t) => !t.source)) ?? sameSong(song, tabs);
 }
 
 export function addLibraryRoutes(app: Hono, fail: Fail) {
@@ -58,31 +59,35 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
         const song = await getSong(String(site), String(path));
         return await inTurn(async () => {
             const saved = (await listSongs()).find((s) => s.source === song.source);
-            return { id: saved?.id ?? await createSong(song.chordPro) };
+            if (saved) {
+                return { id: saved.id };
+            }
+            const id = await createSong(song.chordPro);
+            await saveTab(songParts(song.chordPro));
+            return { id };
         });
-    });
-
-    // Turns a pasted text tab into a tab that plays
-    route("post", "/api/import/tab", async (c) => {
-        const tab = PastedTabSchema.parse(await c.req.json());
-        const { xml, bars } = tabToMusicXML(tab.text, tab);
-        const id = await inTurn(() => createTab(new TextEncoder().encode(xml), "musicxml", tab.title, tab.artist, `${tab.title}.musicxml`, tab.source || "text"));
-        return { id, bars };
     });
 
     route("get", "/api/songs", async () => ({ songs: await listSongs() }));
     route("post", "/api/songs", async (c) => {
-        const { content } = await c.req.json();
-        return { id: await inTurn(() => createSong(content)) };
+        const content = checkSong((await c.req.json()).content), parts = songParts(content);
+        return await inTurn(async () => ({
+            id: parts.chords ? await createSong(content) : undefined,
+            tabId: await saveTab(parts),
+        }));
     });
     route("get", "/api/song/:id", async (c) => {
         const found = await getSongFile(c.req.param("id")!);
-        return { ...found, tabId: sameSong(found.song, await getAllTabs())?.id };
+        return { ...found, tabId: (await tabOf(found.song))?.id };
     });
     route("post", "/api/song/:id", async (c) => {
         const { content } = await c.req.json();
-        await updateSong(c.req.param("id")!, content);
-        return {};
+        return await inTurn(async () => {
+            await updateSong(c.req.param("id")!, content);
+            // A tab that exists already may have its own sound and settings, so it stays as it is
+            const parts = songParts(content);
+            return { tabId: (await tabOf(parts.sheet))?.id ?? await saveTab(parts) };
+        });
     });
     route("delete", "/api/song/:id", async (c) => {
         await deleteSong(c.req.param("id")!);

@@ -72,7 +72,7 @@ export async function getSongFile(id: string): Promise<{ song: SongInfo; content
     }
 }
 
-function check(content: unknown): string {
+export function checkSong(content: unknown): string {
     if (typeof content !== "string" || !content.trim()) {
         throw new Error("The song is empty.");
     }
@@ -86,7 +86,7 @@ function check(content: unknown): string {
 }
 
 export async function createSong(input: unknown): Promise<string> {
-    const content = check(input), sheet = parseChordPro(content);
+    const content = checkSong(input), sheet = parseChordPro(content);
     // 80 characters keep the name under the 255 bytes a file name may have, in any script
     const base = sanitize([sheet.artist, sheet.title].filter(Boolean).join(" - ")).replace(/^\.+/, "").replaceAll("..", ".").slice(0, 80).trim() || "Song";
     for (let n = 1;; n++) {
@@ -103,7 +103,7 @@ export async function createSong(input: unknown): Promise<string> {
 }
 
 export async function updateSong(id: string, input: unknown): Promise<void> {
-    const content = check(input), file = fileOf(id);
+    const content = checkSong(input), file = fileOf(id);
     await getSongFile(id);
     // Written next to the song and then swapped in, so a crash can't leave half a song
     const temp = path.join(songDir, `.${crypto.randomUUID()}.tmp`);
@@ -123,5 +123,7 @@ const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\(.*?\)/
 /** Finds the entry for the same song, so chords and tab can link to each other. */
 export function sameSong<T extends { title: string; artist: string }>(song: { title: string; artist: string }, list: T[]): T | undefined {
     const title = plain(song.title), artist = plain(song.artist);
-    return title ? list.find((x) => plain(x.title) === title && plain(x.artist) === artist) : undefined;
+    const named = title ? list.filter((x) => plain(x.title) === title) : [];
+    // An entry without an artist can only be told by its title
+    return named.find((x) => plain(x.artist) === artist) ?? named.find((x) => !artist || !plain(x.artist));
 }

@@ -1,24 +1,22 @@
-// Reads a song that was copied from a web page: its title, artist, key, capo and tuning,
-// and whether it is a chord sheet or a tab.
+// Reads a song that was copied from a web page: its title, artist, key, capo and tuning.
 import { isChord, type SourceInfo, textToChordPro } from "./chordpro.ts";
+import { isStaffLine } from "./tab2xml.ts";
 
 export interface Pasted extends SourceInfo {
-    kind: "chords" | "tab";
     /** The song without the lines that only describe it. */
     text: string;
 }
 
-const STAFF = /^\s*[a-gA-G][#b]?\s*[|:][-0-9|xhpbr/\\~()<>.=^ ]{4,}/;
 const HEADING = /^(.{1,120}?)\s+(?:guitar |bass |ukulele )?(?:chords|tabs?)(?:\s*\(?ver(?:sion)?\.? ?\d+\)?)?\s+by\s+(.{1,120})$/i;
 const PLAIN_TUNING = /^(?:[A-Ga-g][#b]?[\s-]*){4,8}$/;
 
 export function readPasted(input: string): Pasted {
     const lines = input.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").split("\n");
-    const found: Pasted = { kind: "chords", title: "", artist: "", text: "" };
+    const found: Pasted = { title: "", artist: "", text: "" };
     const body: string[] = [];
     lines.forEach((line, i) => {
         // Descriptions stand at the top. Further down, the same words can be lyrics.
-        if (i < 40 && !STAFF.test(line)) {
+        if (i < 40 && !isStaffLine(line)) {
             const heading = !found.title && HEADING.exec(line.trim());
             if (heading) {
                 [found.title, found.artist] = [heading[1].trim(), heading[2].trim()];
@@ -32,10 +30,6 @@ export function readPasted(input: string): Pasted {
         body.push(line);
     });
     found.text = body.join("\n").replace(/^\s*\n/, "").trimEnd();
-    // A chord sheet can have a short riff, so a tab needs more tab lines than chord lines
-    const staff = body.filter((l) => STAFF.test(l)).length;
-    const chords = body.filter((l) => l.trim() && !STAFF.test(l) && l.trim().split(/\s+/).every(isChord)).length;
-    found.kind = staff >= 4 && staff > chords ? "tab" : "chords";
     return found;
 }
 

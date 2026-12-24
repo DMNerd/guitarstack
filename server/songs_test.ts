@@ -48,3 +48,9 @@ Deno.test("sign-in lets in only the allowed groups", () => {
     assert.equal(toUser(profile, ["admins"]), null);
     assert.equal(toUser({ ...profile, email: undefined }, []), null);
 });
+
+Deno.test("pairs a song with an entry that lacks the artist", () => {
+    const list = [{ title: "Zkouska", artist: "" }, { title: "Zkouska", artist: "Nekdo" }];
+    assert.equal(sameSong({ title: "Zkouška", artist: "Nikdo" }, list), list[0]);
+    assert.equal(sameSong({ title: "Zkouška", artist: "Někdo" }, list), list[1]);
+});

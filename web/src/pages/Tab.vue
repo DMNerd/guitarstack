@@ -21,7 +21,7 @@ import { isLoggedIn } from "../auth-client.js";
 import { getKeySignature } from "../util.ts";
 import { countIn } from "../count-in.ts";
 import { setupSelection } from "../selection.ts";
-import { songURL } from "../api.ts";
+import PartSwitch from "../components/PartSwitch.vue";
 
 const alphaTab = await import("@coderline/alphatab");
 const { ScrollMode, StaveProfile } = alphaTab;
@@ -47,7 +47,7 @@ export default defineComponent({
 
     youtubePlayer: null,
 
-    components: { FontAwesomeIcon, BDropdownDivider, BDropdownItem, BDropdown },
+    components: { PartSwitch, FontAwesomeIcon, BDropdownDivider, BDropdownItem, BDropdown },
     emits: ["setFixedHeader"],
     data() {
         return {
@@ -450,7 +450,6 @@ export default defineComponent({
         this.socket.disconnect();
     },
     methods: {
-        songURL,
         async load(trackID) {
             if (this.api) {
                 this.destroyContainer();
@@ -1816,8 +1815,8 @@ export default defineComponent({
             <h1>{{ tab.title }}</h1>
             <p>
                 {{ tab.artist }}
-                <router-link v-if="songId" :to="songURL(songId)">Open the chords</router-link>
             </p>
+            <PartSwitch :song-id="songId" :tab-id="tabID" now="tab" />
             <p v-if="tab.source" class="made">Made from a text tab. The timing is worked out from the spacing, so check it by ear.</p>
         </div>
         <div class="key-signature" v-if="keySignature && setting.showKeySignature">
