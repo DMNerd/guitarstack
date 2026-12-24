@@ -1,4 +1,6 @@
-# Guitarstack
+# Guitarstack: separate apps
+
+This branch runs Freetar, Dissonance and It's MyTabs side by side. The single app that replaces them is on [`main`](https://github.com/DMNerd/guitarstack).
 
 Search for songs, keep a chord songbook and play tabs, all on your own server.
 
@@ -13,6 +15,8 @@ Song pages in Freetar get two buttons: **Save to Dissonance** and, for guitar an
 ## Start
 
 ```bash
+git clone -b separate-apps https://github.com/DMNerd/guitarstack.git
+cd guitarstack
 cp .env.example .env
 docker compose up -d
 ```
