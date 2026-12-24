@@ -105,6 +105,17 @@ export default defineComponent({
                 generalError(e);
             }
         },
+        async deleteTab() {
+            if (!confirm(`Delete the tab “${this.tab.title}”? It moves to the deleted folder on the server.`)) {
+                return;
+            }
+            try {
+                await checkFetch(await fetch(baseURL + `/api/tab/${this.tab.id}`, { method: "DELETE", credentials: "include" }));
+                this.$router.push("/songs");
+            } catch (e) {
+                generalError(e);
+            }
+        },
         async addYoutube() {
             try {
                 const videoID = youtubeID(this.youtubeURL);
@@ -623,6 +634,7 @@ export default defineComponent({
 
                 <!-- Save -->
                 <button type="submit" class="btn btn-primary me-2" @click.prevent="submitInfo()">Save</button>
+                <button type="button" class="btn btn-danger" @click="deleteTab">Delete tab</button>
             </form>
         </div>
 

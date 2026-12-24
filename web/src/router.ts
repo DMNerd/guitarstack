@@ -6,7 +6,6 @@ import Find from "./pages/Find.vue";
 import Songs from "./pages/Songs.vue";
 import SongNew from "./pages/SongNew.vue";
 import SongEdit from "./pages/SongEdit.vue";
-import Home from "./pages/Home.vue";
 import Register from "./pages/Register.vue";
 import Login from "./pages/Login.vue";
 import TabConfig from "./pages/TabConfig.vue";
@@ -24,12 +23,14 @@ const routes: RouteRecordRaw[] = [
                 path: "",
                 component: Dashboard,
                 children: [
-                    { path: "/", component: Find, meta: { key: "find", title: "Find" } },
+                    // Songs come first. Searches had this address before.
+                    { path: "/", redirect: (to) => to.query.q ? "/find" : "/songs" },
+                    { path: "/find", component: Find, meta: { key: "find", title: "Find" } },
                     { path: "/songs", component: Songs, meta: { key: "songs", title: "Songs" } },
                     { path: "/songs/new", component: SongNew, meta: { title: "Paste a song" } },
                     { path: "/songs/:id", component: Songs, meta: { key: "songs", title: "Songs" } },
                     { path: "/songs/:id/edit", component: SongEdit, meta: { title: "Edit the song" } },
-                    { path: "/tabs", component: Home, meta: { title: "Tabs" } },
+                    { path: "/tabs", redirect: "/songs" },
                     {
                         path: "/tab/:id/edit/info",
                         component: TabConfig,

@@ -26,13 +26,15 @@ export async function api<T>(path: string, body?: unknown, method = body === und
     throw new Error(data?.msg ?? `The server answered with error ${res.status}.`);
 }
 
-export interface SongInfo {
-    id: string;
+/** A song in the list: chords, a tab, or both. */
+export interface Entry {
     title: string;
     artist: string;
-    key: string;
-    source: string;
-    changedAt: string;
+    key?: string;
+    songId?: string;
+    tabId?: string;
+    fav: boolean;
+    openedAt?: string;
 }
 
 export const songURL = (id: string) => `/songs/${encodeURIComponent(id)}`;

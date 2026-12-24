@@ -2,20 +2,48 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
-import { api, message, type SongInfo, songURL } from "../api.ts";
+import { api, type Entry, message, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
 import PartSwitch from "../components/PartSwitch.vue";
 import SongVideo from "../components/SongVideo.vue";
 
 const route = useRoute(), router = useRouter();
-const german = getSetting().germanNotes;
+const { germanNotes: german, groupByArtist } = getSetting();
 
-const songs = ref<SongInfo[] | null>(null);
+const songs = ref<Entry[] | null>(null);
 const listError = ref("");
 const query = ref("");
 const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
-const shown = computed(() => (songs.value ?? []).filter((s) => plain(`${s.title} ${s.artist}`).includes(plain(query.value.trim()))));
+const views = { all: "All", fav: "Favourites", opened: "Opened last" };
+const view = ref<keyof typeof views>("all");
+const shown = computed(() => {
+    const found = (songs.value ?? []).filter((s) => plain(`${s.title} ${s.artist}`).includes(plain(query.value.trim())));
+    return view.value === "fav" ? found.filter((s) => s.fav) : view.value === "opened" ? found.filter((s) => s.openedAt).sort((a, b) => b.openedAt!.localeCompare(a.openedAt!)).slice(0, 20) : found;
+});
+const groups = computed(() => {
+    if (!groupByArtist || view.value === "opened") {
+        return [{ artist: "", songs: shown.value }];
+    }
+    const byArtist = new Map<string, { artist: string; songs: Entry[] }>();
+    for (const s of shown.value) {
+        const name = plain(s.artist.trim());
+        byArtist.has(name) ? byArtist.get(name)!.songs.push(s) : byArtist.set(name, { artist: s.artist.trim() || "Unknown artist", songs: [s] });
+    }
+    return [...byArtist.values()].sort((a, b) => a.artist.localeCompare(b.artist));
+});
+
+async function toggleFav(song: Entry) {
+    const { songId, tabId } = song;
+    song.fav = !song.fav;
+    listError.value = "";
+    try {
+        await api("/library/fav", { songId, tabId, fav: song.fav });
+    } catch (e) {
+        song.fav = !song.fav;
+        listError.value = message(e);
+    }
+}
 
 const id = computed(() => String(route.params.id ?? ""));
 const content = ref("");
@@ -24,7 +52,7 @@ const youtube = ref<string>();
 const showVideo = ref(false);
 const songError = ref("");
 const sheet = computed(() => parseChordPro(content.value));
-const current = computed(() => songs.value?.find((s) => s.id === id.value));
+const current = computed(() => songs.value?.find((s) => s.songId === id.value));
 
 // The key is kept for each song, size and speed for all of them, on this device
 const read = (name: string, fallback: number) => Number(localStorage.getItem(name) ?? fallback) || fallback;
@@ -88,6 +116,20 @@ function stop() {
 
 // ---- Loading and removing
 
+function opened() {
+    if (current.value) {
+        current.value.openedAt = new Date().toISOString();
+    }
+}
+
+async function load() {
+    try {
+        songs.value = (await api<{ songs: Entry[] }>("/library")).songs;
+    } catch (e) {
+        listError.value = message(e);
+    }
+}
+
 async function open() {
     stop();
     content.value = songError.value = "";
@@ -104,6 +146,7 @@ async function open() {
             content.value = answer.content;
             tabId.value = answer.tabId;
             youtube.value = answer.youtube;
+            opened();
             if (answer.tabId) {
                 // Has the player ready before someone switches to the tab
                 import("./Tab.vue");
@@ -124,12 +167,13 @@ function changeVideo(id?: string) {
 
 async function remove() {
     const { title } = sheet.value;
-    if (!confirm(`Delete “${title}”? The file moves to the deleted folder on the server.`)) {
+    const what = tabId.value ? `Delete the chords of “${title}”? The tab stays.` : `Delete “${title}”?`;
+    if (!confirm(`${what} The file moves to the deleted folder on the server.`)) {
         return;
     }
     try {
         await api(`/song/${encodeURIComponent(id.value)}`, undefined, "DELETE");
-        songs.value = songs.value!.filter((s) => s.id !== id.value);
+        await load();
         router.push("/songs");
     } catch (e) {
         songError.value = message(e);
@@ -138,13 +182,9 @@ async function remove() {
 
 watch(() => sheet.value.title, (title) => document.title = `${title || "Songs"} - Guitarstack`);
 watch(id, open);
-onMounted(async () => {
+onMounted(() => {
     open();
-    try {
-        songs.value = (await api<{ songs: SongInfo[] }>("/songs")).songs;
-    } catch (e) {
-        listError.value = message(e);
-    }
+    load();
 });
 onBeforeUnmount(stop);
 </script>
@@ -153,10 +193,11 @@ onBeforeUnmount(stop);
     <main class="page">
         <div v-if="songs?.length === 0" class="empty">
             <h1>No songs yet</h1>
-            <p>Songs you save or paste show up here, ready to play.</p>
+            <p>Chords and tabs you save, paste or upload show up here, ready to play.</p>
             <div class="actions">
-                <router-link class="btn btn-primary" to="/">Find a song</router-link>
+                <router-link class="btn btn-primary" to="/find">Find a song</router-link>
                 <router-link class="btn btn-secondary" to="/songs/new">Paste a song</router-link>
+                <router-link class="btn btn-secondary" to="/new-tab">Upload tabs</router-link>
             </div>
         </div>
 
@@ -167,19 +208,38 @@ onBeforeUnmount(stop);
                         <label for="song-search">Search your songs</label>
                         <input id="song-search" v-model="query" type="search" class="form-control" autocomplete="off">
                     </div>
-                    <router-link class="btn btn-secondary" to="/songs/new">Paste a song</router-link>
+                    <div class="add">
+                        <router-link class="btn btn-secondary" to="/songs/new">Paste a song</router-link>
+                        <router-link class="btn btn-secondary" to="/new-tab">Upload tabs</router-link>
+                    </div>
+                    <div class="views" role="group" aria-label="Show">
+                        <button v-for="(name, v) in views" :key="v" type="button" :aria-pressed="view === v" @click="view = v">{{ name }}</button>
+                    </div>
                 </div>
                 <p v-if="listError" role="alert">{{ listError }}</p>
-                <p v-else-if="!songs" role="status" class="quiet">Loading your songs</p>
-                <p v-else-if="!shown.length" role="status" class="quiet">None of your songs match “{{ query }}”.</p>
-                <ul v-else class="rows songs">
-                    <li v-for="s in shown" :key="s.id">
-                        <router-link class="row-link" :to="songURL(s.id)" :aria-current="s.id === id ? 'true' : undefined">
-                            <span class="what"><span class="title">{{ s.title }}</span><span class="quiet">{{ s.artist }}</span></span>
-                            <span class="key">{{ german ? toGerman(s.key) : s.key }}</span>
-                        </router-link>
-                    </li>
-                </ul>
+                <p v-if="!songs && !listError" role="status" class="quiet">Loading your songs</p>
+                <p v-else-if="songs && !shown.length" role="status" class="quiet">
+                    <template v-if="query.trim()">No match for “{{ query.trim() }}”{{ view === "all" ? "" : ` in ${views[view]}` }}.</template>
+                    <template v-else-if="view === 'fav'">Songs you mark with the star show up here.</template>
+                    <template v-else>Songs you open show up here.</template>
+                </p>
+                <div v-else class="songs">
+                    <template v-for="g in groups" :key="g.artist">
+                        <h2 v-if="g.artist">{{ g.artist }}</h2>
+                        <ul class="rows">
+                            <li v-for="s in g.songs" :key="`${s.songId} ${s.tabId}`">
+                                <router-link class="row-link" :to="s.songId ? songURL(s.songId) : `/tab/${s.tabId}`" :aria-current="s.songId && s.songId === id ? 'true' : undefined">
+                                    <span class="what"><span class="title">{{ s.title }}</span><span v-if="!g.artist" class="quiet">{{ s.artist }}</span></span>
+                                    <span v-if="s.tabId" class="quiet">Tab</span>
+                                    <span v-if="s.key" class="key">{{ german ? toGerman(s.key) : s.key }}</span>
+                                </router-link>
+                                <button type="button" class="star" :class="{ on: s.fav }" :aria-pressed="s.fav" :aria-label="`Favourite: ${s.title}`" @click="toggleFav(s)">
+                                    <font-awesome-icon :icon="s.fav ? 'star' : ['far', 'star']" />
+                                </button>
+                            </li>
+                        </ul>
+                    </template>
+                </div>
             </section>
 
             <article v-if="id" class="song-side">
@@ -268,6 +328,74 @@ onBeforeUnmount(stop);
     label {
         margin-bottom: 6px;
         font-weight: 500;
+    }
+}
+
+.add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.views {
+    display: flex;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    overflow: hidden;
+
+    button {
+        flex: 1;
+        min-height: 44px;
+        padding: 0 8px;
+        border: 0;
+        background: none;
+        color: var(--text);
+        font-weight: 500;
+        white-space: nowrap;
+
+        &:hover {
+            background: var(--panel);
+        }
+
+        &:focus-visible {
+            outline-offset: -3px;
+        }
+
+        &[aria-pressed="true"] {
+            background: var(--text);
+            color: var(--bg);
+        }
+    }
+}
+
+.songs {
+    h2 {
+        margin: 24px 0 8px;
+        font-size: 1.12rem;
+    }
+
+    li {
+        display: flex;
+        align-items: center;
+    }
+}
+
+.star {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+
+    &:hover {
+        background: var(--pick);
+        color: var(--text);
+    }
+
+    &.on {
+        color: var(--chord);
     }
 }
 

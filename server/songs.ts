@@ -127,3 +127,21 @@ export function sameSong<T extends { title: string; artist: string }>(song: { ti
     // An entry without an artist can only be told by its title
     return named.find((x) => plain(x.artist) === artist) ?? named.find((x) => !artist || !plain(x.artist));
 }
+
+/** Puts the chords and the tab of a song together. What has no other half stands on its own. */
+export function pairUp<S extends { title: string; artist: string }, T extends { title: string; artist: string; source?: string }>(songs: S[], tabs: T[]): { song?: S; tab?: T }[] {
+    const byTitle = new Map<string, T[]>(), used = new Set<T>();
+    // A tab that was uploaded beats one made from text
+    for (const tab of [...tabs.filter((t) => !t.source), ...tabs.filter((t) => t.source)]) {
+        const title = plain(tab.title), named = byTitle.get(title);
+        named ? named.push(tab) : byTitle.set(title, [tab]);
+    }
+    const pairs = songs.map((song) => {
+        const tab = sameSong(song, byTitle.get(plain(song.title)) ?? []);
+        if (tab) {
+            used.add(tab);
+        }
+        return { song, tab };
+    });
+    return [...pairs, ...tabs.filter((t) => !used.has(t)).map((tab) => ({ tab }))];
+}

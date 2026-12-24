@@ -15,7 +15,7 @@ test.describe("find", () => {
             await page.route("**/api/find/options", (route) => route.fulfill({ json: { ok: true, freetar } }));
             // Nothing is sent to the site itself
             await context.route(/ultimate-guitar\.com|freetar\.test/, (route) => route.fulfill({ contentType: "text/html", body: "" }));
-            await page.goto("/");
+            await page.goto("/find");
 
             await expect(page.getByRole("button", { name })).toBeVisible();
             await page.getByLabel("Song or artist").fill("amazing grace");

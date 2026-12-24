@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 Deno.env.set("DATA_DIR", Deno.env.get("DATA_DIR") ?? await Deno.makeTempDir());
-const { createSong, deleteSong, getSongFile, listSongs, sameSong, songDir, updateSong } = await import("./songs.ts");
+const { createSong, deleteSong, getSongFile, listSongs, pairUp, sameSong, songDir, updateSong } = await import("./songs.ts");
 const { toUser } = await import("./oidc.ts");
 
 Deno.test("songs are plain files that can be added, changed and removed", async () => {
@@ -61,6 +61,17 @@ Deno.test("sign-in lets in only the allowed groups", () => {
     assert.equal(toUser(profile, [])?.id, "1");
     assert.equal(toUser(profile, ["admins"]), null);
     assert.equal(toUser({ ...profile, email: undefined }, []), null);
+});
+
+Deno.test("the list holds chords and tabs once each", () => {
+    const songs = [{ title: "Both", artist: "A" }, { title: "Only chords", artist: "A" }];
+    const text = { title: "Both", artist: "A", source: "text" }, uploaded = { title: "Both", artist: "A" }, alone = { title: "Only tab", artist: "B" };
+    assert.deepEqual(pairUp(songs, [text, uploaded, alone]), [
+        { song: songs[0], tab: uploaded },
+        { song: songs[1], tab: undefined },
+        { tab: text },
+        { tab: alone },
+    ]);
 });
 
 Deno.test("pairs a song with an entry that lacks the artist", () => {
