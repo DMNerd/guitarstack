@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
 import { fretboardURL, readTuning, songChords } from "../../../shared/fretboard.ts";
+import { fitsShapes } from "../../../shared/shapes.ts";
 import { api, type Entry, message, neighbours, offline, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
+import ChordChart from "../components/ChordChart.vue";
 import ChordSheet from "../components/ChordSheet.vue";
 import PartSwitch from "../components/PartSwitch.vue";
 import SongVideo from "../components/SongVideo.vue";
@@ -95,7 +97,47 @@ function fretboard(chord?: string) {
         : "";
 }
 const songLink = computed(() => fretboard());
-const chordLinks = computed(() => tuningVisualizer.value ? songChords(sheet.value, steps.value).map((c) => ({ name: german ? toGerman(c) : c, url: fretboard(c) })) : []);
+
+// ---- Chords and their charts
+
+const fits = computed(() => fitsShapes(sheet.value.tuning));
+/** In another tuning only the shapes that the song brings along are right. */
+const card = (chord: string) => ({ chord, name: german ? toGerman(chord) : chord, url: fretboard(chord), chart: fits.value || Object.hasOwn(sheet.value.defines, chord) });
+const cards = computed(() => songChords(sheet.value, steps.value).map(card).filter((c) => c.chart || c.url));
+const showChords = ref(localStorage.getItem("song-chords") === "1");
+watch(showChords, (v) => localStorage.setItem("song-chords", v ? "1" : "0"));
+
+/** The shape picked for a chord, kept for each song on this device. */
+const shapes = ref<Record<string, string>>({});
+function setShape(chord: string, shape: string) {
+    shapes.value[chord] = shape;
+    localStorage.setItem(`song-shapes:${id.value}`, JSON.stringify(shapes.value));
+}
+
+const picked = ref<ReturnType<typeof card>>();
+const bubble = ref<HTMLElement>();
+async function pick(chord: string, at: Element) {
+    picked.value = card(chord);
+    await nextTick();
+    const el = bubble.value!;
+    el.showPopover?.();
+    grown?.disconnect();
+    // It grows once the chart is there
+    grown = new ResizeObserver(() => place(el, at));
+    grown.observe(el);
+}
+
+let grown: ResizeObserver | undefined;
+
+/** Below the chord, or above it near the end of the screen. On a low screen it goes beside it. */
+function place(el: HTMLElement, at: Element) {
+    const { left, right, top, bottom } = at.getBoundingClientRect(), { width, height } = el.getBoundingClientRect();
+    const screen = document.documentElement.clientWidth, below = bottom + 6 + height <= innerHeight - 6, above = top - 6 - height >= 6;
+    const x = below || above ? left - 12 : right + 6 + width <= screen - 12 ? right + 6 : left - 6 - width;
+    const y = below ? bottom + 6 : above ? top - 6 - height : innerHeight - 6 - height;
+    el.style.left = `${Math.max(12, Math.min(x, screen - width - 12))}px`;
+    el.style.top = `${scrollY + Math.max(6, y)}px`;
+}
 
 // ---- Scrolling
 
@@ -166,6 +208,7 @@ async function load() {
 
 async function open() {
     stop();
+    picked.value = undefined;
     content.value = songError.value = "";
     tabId.value = youtube.value = undefined;
     showVideo.value = false;
@@ -174,6 +217,7 @@ async function open() {
         return;
     }
     steps.value = within(Number(localStorage.getItem(`song-key:${wanted}`)) || 0);
+    shapes.value = JSON.parse(localStorage.getItem(`song-shapes:${wanted}`) ?? "{}");
     speed.value = read(`song-speed:${wanted}`, read("song-speed", 4));
     try {
         const answer = await getSong(wanted);
@@ -261,6 +305,7 @@ onMounted(() => {
     document.addEventListener("visibilitychange", refresh);
 });
 onBeforeUnmount(() => {
+    grown?.disconnect();
     document.removeEventListener("visibilitychange", refresh);
     stop();
 });
@@ -368,16 +413,19 @@ onBeforeUnmount(() => {
                         @play="start" @pause="stop"
                         @close="showVideo = false" />
 
-                    <details v-if="chordLinks.length" :key="id" class="chord-list">
+                    <details v-if="cards.length" :key="id" class="chord-list" :open="showChords" @toggle="showChords = ($event.target as HTMLDetailsElement).open">
                         <summary>Chords in this song</summary>
-                        <ul>
-                            <li v-for="c in chordLinks" :key="c.name">
-                                <a :href="c.url" target="_blank" rel="noopener">{{ c.name }}</a>
+                        <ul v-if="showChords">
+                            <li v-for="c in cards" :key="c.chord">
+                                <ChordChart v-bind="c" :defines="sheet.defines" :picked="shapes[c.chord]" in-row @pick="setShape(c.chord, $event)" />
                             </li>
                         </ul>
                     </details>
 
-                    <ChordSheet :content="content" :steps="steps" :german="german" :style="{ fontSize: `${size}px` }" />
+                    <ChordSheet :content="content" :steps="steps" :german="german" :tappable="cards.length > 0" :style="{ fontSize: `${size}px` }" @pick="pick" />
+                    <div v-if="picked" ref="bubble" class="bubble" popover role="dialog" :aria-label="`Chord ${picked.name}`">
+                        <ChordChart :key="picked.chord" v-bind="picked" :defines="sheet.defines" :picked="shapes[picked.chord]" @pick="setShape(picked.chord, $event)" />
+                    </div>
 
                     <footer>
                         <span v-if="offline" class="quiet">Editing needs internet.</span>
@@ -557,31 +605,24 @@ onBeforeUnmount(() => {
 
     ul {
         display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
+        gap: 12px;
         margin: 4px 0 0;
-        padding: 0;
+        padding: 0 0 8px;
+        // One row that scrolls sideways, so that the words stay in sight
+        overflow-x: auto;
         list-style: none;
     }
+}
 
-    a {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 44px;
-        min-height: 44px;
-        padding: 0 12px;
-        border: 1px solid var(--edge);
-        border-radius: 6px;
-        font-family: var(--heading);
-        font-size: 1.12rem;
-        font-weight: 700;
-        text-decoration: none;
-
-        &:hover {
-            background: var(--pick);
-        }
-    }
+.bubble {
+    position: absolute;
+    inset: auto;
+    margin: 0;
+    padding: 10px 14px;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
 }
 
 output {
@@ -632,6 +673,12 @@ footer {
 
     .btn-primary {
         margin-left: 12px;
+    }
+}
+
+@media (min-width: 1200px) {
+    .chord-list ul {
+        flex-wrap: wrap;
     }
 }
 

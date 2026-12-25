@@ -18,6 +18,8 @@ export const SettingSchema = z.object({
     toolbarAutoHide: z.boolean().default(false),
     /** Czech and German note names: H for B, B for B flat. */
     germanNotes: z.boolean().default(false),
+    /** Chord charts the other way round. */
+    leftHanded: z.boolean().default(false),
     preferredInstrument: z.enum(["none", "bass", "guitar"]).default("none"),
 });
 export type Setting = z.infer<typeof SettingSchema>;

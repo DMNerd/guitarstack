@@ -25,6 +25,7 @@ export default defineComponent({
                 toolbarAutoHide: false,
                 preferredInstrument: "none",
                 germanNotes: false,
+                leftHanded: false,
             },
             isProcessing: false,
             canKeep,
@@ -140,6 +141,10 @@ export default defineComponent({
         <label class="switch setting" for="groupByArtist">
             Group the song list by artist
             <span class="form-check form-switch"><input id="groupByArtist" v-model="setting.groupByArtist" class="form-check-input" type="checkbox" role="switch"></span>
+        </label>
+        <label class="switch setting" for="leftHanded">
+            Left-handed chord charts
+            <span class="form-check form-switch"><input id="leftHanded" v-model="setting.leftHanded" class="form-check-input" type="checkbox" role="switch"></span>
         </label>
 
         <h2>Without internet</h2>

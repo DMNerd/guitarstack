@@ -31,7 +31,8 @@ const fits = (strings: unknown[]) => strings.length >= 4 && strings.length <= 8;
 
 /** The strings of a tuning written from low to high, such as "D A D G B E" or "Drop D". Empty when it can't be read. */
 export function readTuning(text: string): string[] {
-    const plain = text.trim().replace(/\s+/g, " ");
+    // "E A D G B E (Standard)"
+    const plain = text.replace(/\([^()]*\)\s*$/, "").trim().replace(/\s+/g, " ");
     const notes = (NAMED.get(plain.toLowerCase()) ?? plain).split(/[ ,-]+/).map((n) => n.slice(0, 1).toUpperCase() + n.slice(1));
     if (!fits(notes) || !notes.every((n) => /^[A-H][#b]?$/.test(n))) {
         return [];

@@ -8,6 +8,8 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
   over to the next verse. The whole song is one text, and a chorus that comes again takes one line in it. Songs pasted from Word keep their chords in place.
 - **Find** searches Ultimate Guitar (or your own Freetar), Songsterr, [Akordy](https://akordy.kytary.cz/) and [Velký zpěvník](https://www.velkyzpevnik.cz/). The two Czech sites show their chords right
   in the app; the others open in a new tab. Songs from any site can be pasted as text. Marks like `1.` and `R:` become verses and the chorus.
+- **Chord charts**: tap a chord to see where the fingers go and other ways to play it, or open all chords of the song above the words. A song can bring its own shapes with `{define: …}`. Also
+  left-handed, and without internet.
 - **Both in one song**: paste a song and Guitarstack finds its chords and its tab by itself. Chords and tabs you save separately pair up by title and artist, and one switch moves between them.
 - **YouTube**: add a video to a song. Start it and the chords scroll along, and the tab follows it once you set where the first bar starts.
 - **Without internet**: chord sheets open on your phone or computer with no connection. The songs are saved when you open the list and removed when you log out. Guitarstack needs an https address for
@@ -98,4 +100,5 @@ Pushing a tag such as `v0.2.0` publishes the image.
 ## Licence
 
 GPL-3.0-only. The tab player and the server started from [It's MyTabs](https://github.com/louislam/its-mytabs) by louislam, under the [MIT licence](licenses/its-mytabs-MIT.txt). Scores are drawn and
-played by [alphaTab](https://alphatab.net/), and notes and keys are worked out by [microtonal](https://github.com/DMNerd/microtonal).
+played by [alphaTab](https://alphatab.net/), and notes and keys are worked out by [microtonal](https://github.com/DMNerd/microtonal). Chord charts are drawn by
+[SVGuitar](https://github.com/omnibrain/svguitar), with the shapes of [chords-db](https://github.com/tombatossals/chords-db).

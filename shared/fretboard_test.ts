@@ -38,6 +38,7 @@ Deno.test("leaves out what is not known", () => {
 });
 
 Deno.test("reads tunings from low to high", () => {
+    assert.deepEqual(readTuning("D A D G B E (Drop D)"), ["E", "B", "G", "D", "A", "D"]);
     assert.deepEqual(readTuning("D A D G B E"), ["E", "B", "G", "D", "A", "D"]);
     assert.deepEqual(readTuning(" drop  D "), ["E", "B", "G", "D", "A", "D"]);
     assert.deepEqual(readTuning("Standard"), ["E", "B", "G", "D", "A", "E"]);
