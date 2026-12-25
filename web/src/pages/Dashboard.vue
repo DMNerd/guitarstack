@@ -35,6 +35,8 @@ async function logOut() {
         generalError(new Error("You're still logged in, because Guitarstack can't be reached. The songs saved on this device are gone. Try again when you're online."));
         return;
     }
+    // Once more, in case the song list was still loading and saved them again
+    await forget();
     router.push("/login?out");
 }
 </script>

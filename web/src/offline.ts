@@ -56,7 +56,8 @@ async function keep(): Promise<void> {
 export async function forget(): Promise<void> {
     loggedOut++;
     if (canKeep) {
-        await caches.delete(CACHE);
+        // Fails only where the browser keeps nothing for this site
+        await caches.delete(CACHE).catch(() => {});
     }
 }
 

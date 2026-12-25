@@ -1,13 +1,13 @@
 <script>
 import { defineComponent } from "vue";
+import { api, message } from "../api.ts";
 import { baseURL, checkFetch, convertAlphaTexSyncPoint, generalError } from "../app.js";
 import { notify } from "@kyvg/vue3-notification";
 import { supportedAudioFormatList, supportedFormatList } from "../../../shared/common.ts";
 import { youtubeID, youtubeSearch, youtubeURL } from "../../../shared/youtube.ts";
+import { readScore } from "../util.ts";
 import FileDrop from "../components/FileDrop.vue";
 import SyncOptions from "../components/SyncOptions.vue";
-
-const alphaTab = await import("@coderline/alphatab");
 
 /** The older addresses of this page's sections. */
 const SECTIONS = { audio: "recordings", "tab-file": "file" };
@@ -31,6 +31,7 @@ export default defineComponent({
             supportedAudioFormatList,
             filePath: "",
             isLoading: true,
+            loadError: "",
             isUploading: false,
             showOpenButtons: false,
             separateBusy: false,
@@ -48,7 +49,8 @@ export default defineComponent({
             await this.$nextTick();
             document.getElementById(SECTIONS[this.$route.path.split("/").pop()])?.scrollIntoView({ behavior: "instant" });
         } catch (e) {
-            generalError(e);
+            this.loadError = message(e);
+            return;
         }
 
         // Resume polling if a separation job is already running (e.g. page reload)
@@ -75,11 +77,7 @@ export default defineComponent({
         youtubeSearch,
         youtubeURL,
         async load() {
-            const res = await fetch(baseURL + `/api/tab/${this.tabID}`, {
-                credentials: "include",
-            });
-            await checkFetch(res);
-            const data = await res.json();
+            const data = await api(`/tab/${this.tabID}`);
             // What was changed here and not saved yet stays
             const keep = (now, before) => now.map((item) => before.find((b) => nameOf(b) === nameOf(item) && this.syncChanged(b)) ?? item);
             const videos = keep(data.youtubeList, this.youtubeList), audio = keep(data.audioList, this.audioList);
@@ -220,13 +218,7 @@ export default defineComponent({
             }
             this.isUploading = true;
             try {
-                // Try to parse the file with AlphaTab to ensure it's valid
-                const data = await file.arrayBuffer();
-
-                alphaTab.importer.ScoreLoader.loadScoreFromBytes(
-                    new Uint8Array(data),
-                    new alphaTab.Settings(),
-                );
+                await readScore(file);
 
                 const formData = new FormData();
                 formData.append("file", file);
@@ -574,7 +566,12 @@ export default defineComponent({
 </script>
 
 <template>
-    <main v-if="!isLoading" class="page">
+    <main v-if="loadError" class="page">
+        <h1>This tab can't be opened</h1>
+        <p role="alert">{{ loadError }}</p>
+        <router-link to="/songs" class="btn btn-secondary back">Back to the songs</router-link>
+    </main>
+    <main v-else-if="!isLoading" class="page">
         <div class="song-head">
             <div>
                 <h1>{{ tab.title }}</h1>
@@ -673,6 +670,10 @@ export default defineComponent({
     grid-template: "details recordings" auto "file recordings" 1fr / minmax(280px, 360px) minmax(0, 1fr);
     gap: 40px 56px;
     margin-top: 32px;
+}
+
+.back {
+    margin-top: 16px;
 }
 
 .details {

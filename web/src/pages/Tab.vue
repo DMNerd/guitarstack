@@ -1661,6 +1661,7 @@ export default defineComponent({
         },
 
         showList(type) {
+            this.showAllTools = false;
             if (type === "track") {
                 this.showTrackList = !this.showTrackList;
                 this.showAudioList = false;
@@ -1877,7 +1878,7 @@ export default defineComponent({
                         Pause
                     </span>
                 </button>
-                <button type="button" class="btn btn-secondary more" :aria-expanded="showAllTools" @click="showAllTools = !showAllTools">More</button>
+                <button type="button" class="btn btn-secondary more" :aria-expanded="showAllTools" @click="closeAllList(); showAllTools = !showAllTools">More</button>
                 <span class="new-row"></span>
                 <button type="button" class="btn btn-secondary" :aria-pressed="isLooping" @click="loop()" :class="{ active: isLooping }">
                     <font-awesome-icon :icon='["fas", "check"]' v-if="isLooping" />
@@ -2223,6 +2224,8 @@ $padding: 20px;
         width: 100%;
         min-width: 0;
         left: 0;
+        // The toolbar has one row while a list is open. Below it are the sections of the app.
+        max-height: calc(100dvh - 89px - 61px - 8px - env(safe-area-inset-bottom));
     }
 
     // The name gets a line of its own, so that nothing is off the screen

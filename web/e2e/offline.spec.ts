@@ -79,6 +79,53 @@ test.describe("without internet", () => {
         await expect(page.locator("header").getByRole("status")).toHaveText("");
     });
 
+    test("a closed video stays closed after the connection returns", async ({ page, context }) => {
+        const address = `/api/song/${encodeURIComponent(id)}`;
+        await page.request.post(`${address}/youtube`, { data: { url: "https://youtu.be/VuKSlOT__9s" } });
+        const copied = page.waitForResponse("**/api/library/copy*");
+        await page.goto(`/songs/${encodeURIComponent(id)}`);
+        await copied;
+        await page.getByRole("button", { name: "Close video" }).click();
+        await context.setOffline(true);
+        await page.reload();
+        await expect(page.getByText("Editing needs internet.")).toBeVisible();
+        const again = page.waitForResponse((r) => r.url().endsWith(address));
+        await context.setOffline(false);
+        await again;
+        await expect(page.getByRole("link", { name: "Edit" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Show video" })).toBeVisible();
+    });
+
+    test("logging out while the songs are being saved still removes them", async ({ page }) => {
+        // The list comes after Log out was pressed, and the copy before the logout is finished
+        let pressed = () => {}, copied = () => {};
+        const press = new Promise<void>((r) => pressed = r), copy = new Promise<void>((r) => copied = r);
+        await page.route("**/api/library", async (route) => {
+            await press;
+            await route.continue();
+        });
+        await page.route("**/api/auth/sign-out", async (route) => {
+            pressed();
+            await copy;
+            await page.waitForFunction(() => caches.has("guitarstack-songs"));
+            await route.continue();
+        });
+        page.on("response", (r) => r.url().includes("/api/library/copy") && copied());
+        await page.reload();
+        await page.getByRole("button", { name: "Log out" }).click();
+        await expect(page).toHaveURL(/\/login/);
+        expect(await page.evaluate(() => caches.has("guitarstack-songs"))).toBe(false);
+        await login(page);
+    });
+
+    test("logging out works where the browser keeps nothing", async ({ page }) => {
+        await page.addInitScript(() => caches.delete = () => Promise.reject(new DOMException("Blocked", "SecurityError")));
+        await page.reload();
+        await page.getByRole("button", { name: "Log out" }).click();
+        await expect(page).toHaveURL(/\/login/);
+        await login(page);
+    });
+
     test("logging out removes the songs from the device", async ({ page, context }) => {
         await page.goto("/settings");
         await expect(page.getByText(/saved on this device and will open without internet/)).toBeVisible();

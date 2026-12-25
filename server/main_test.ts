@@ -247,6 +247,11 @@ Deno.test({
         await post(`/api/song/${encodeURIComponent(id)}`, { content: "{title: Kept}\n{artist: Copy}\n\n[C]da" });
         assertEquals((await copy(first.stamp)).sheets[id].content.includes("[C]da"), true);
 
+        // A video counts as a change too
+        const { stamp } = await copy();
+        await post(`/api/song/${encodeURIComponent(id)}/youtube`, { url: "https://youtu.be/VuKSlOT__9s" });
+        assertEquals((await copy(stamp)).sheets[id].youtube, "VuKSlOT__9s");
+
         await (await fetch(`${baseURL}/api/song/${encodeURIComponent(id)}`, { method: "DELETE", headers })).body?.cancel();
         assertEquals((await copy(first.stamp)).sheets[id], undefined);
         assertEquals((await fetch(`${baseURL}/api/library/copy`)).status, 400);

@@ -33,3 +33,14 @@ export function getKeySignature(bar: Bar): string {
     key = key.replace("Sharp", "#");
     return `${key} (${type})`;
 }
+
+/** Reads a tab file, to see that it is one before it is uploaded. */
+export async function readScore(file: File): Promise<alphaTab.model.Score> {
+    const data = new Uint8Array(await file.arrayBuffer());
+    try {
+        return alphaTab.importer.ScoreLoader.loadScoreFromBytes(data, new alphaTab.Settings());
+    } catch {
+        // alphaTab has written the reason to the console
+        throw new Error("This file can't be read. It may be damaged, or not a Guitar Pro or MusicXML file.");
+    }
+}
