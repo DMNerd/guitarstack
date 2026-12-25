@@ -90,8 +90,8 @@ Deno.test("a copied song brings its chords along", () => {
 Deno.test("chords above words go by the width of the letters", () => {
     // As in most fonts: a space is half as wide as a letter
     const width = (s: string) => [...s].reduce((w, c) => w + (c === " " ? 1 : 2), 0);
-    assert.equal(placeByWidth("G                   C\nDown in the valley", width), "[G]Down in the [C]valley");
-    assert.equal(placeByWidth("Just words\nand more", width), "Just words\nand more");
+    assert.equal(placeByWidth("G                   C\nDown in the valley", () => width), "[G]Down in the [C]valley");
+    assert.equal(placeByWidth("Just words\nand more", () => width), "Just words\nand more");
 });
 
 Deno.test("chords typed among the words are taken in", () => {

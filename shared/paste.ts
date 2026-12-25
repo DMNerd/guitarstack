@@ -1,5 +1,6 @@
 // Reads a song that was copied from a web page: its title, artist, key, capo and tuning.
-import { isChord, type SourceInfo, textToChordPro } from "./chordpro.ts";
+import { isChord, isChordLine, type SourceInfo, textToChordPro } from "./chordpro.ts";
+import { nameParts } from "./marks.ts";
 import { isStaffLine } from "./tab2xml.ts";
 
 export interface Pasted extends SourceInfo {
@@ -29,8 +30,23 @@ export function readPasted(input: string): Pasted {
         }
         body.push(line);
     });
-    found.text = body.join("\n").replace(/^\s*\n/, "").trimEnd();
+    // Spaces at the end of the empty lines don't count
+    found.text = body.join("\n").replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
+    readTitleLine(found);
     return found;
+}
+
+/** "Song (Original - Artist)" on a line of its own above the words. */
+function readTitleLine(found: Pasted): void {
+    const [first, below, ...rest] = found.text.split("\n"), line = first.trim();
+    if (found.title || line.length > 80 || below?.trim() || !rest.some((l) => l.trim()) || !/\p{L}/u.test(line) || /[\[\]{}:,;]/.test(line) || isChordLine(line) || nameParts(line) !== line) {
+        return;
+    }
+    const parts = /^([^(]+?)\s*\((.+)$/.exec(line);
+    found.title = parts?.[1] ?? line;
+    // A closing bracket at the very end belongs to the opening one
+    found.note = parts?.[2].replace(/^([^()]*)\)$/, "$1").trim();
+    found.text = rest.join("\n").replace(/^(?:[^\S\n]*\n)+/, "");
 }
 
 function readField(found: Pasted, name: string, value: string): boolean {
@@ -60,5 +76,5 @@ function readField(found: Pasted, name: string, value: string): boolean {
 }
 
 export function pastedToChordPro(song: Pasted): string {
-    return textToChordPro(song.text, song);
+    return textToChordPro(nameParts(song.text), song);
 }

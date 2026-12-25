@@ -2,7 +2,8 @@
 // It is read from ChordPro and written back to it.
 import * as Key from "@dmnerd/microtonal/key";
 import * as Note from "@dmnerd/microtonal/note";
-import { fromGerman, isChord, parseChordPro, sectionType, songKey, textToChordPro } from "./chordpro.ts";
+import { fromGerman, isChord, isChordLine, parseChordPro, sectionType, songKey, textToChordPro } from "./chordpro.ts";
+import { nameParts } from "./marks.ts";
 
 export interface Mark {
     /** The place in the text that the chord stands on. */
@@ -325,19 +326,12 @@ export function insertSong(doc: SongDoc, from: number, to: number, piece: SongDo
 
 export type Width = (text: string) => number;
 
-const isMarker = (t: string) => /^(?:[-–—|:.,/*%~]+|\(?x?\d+x?\)?|n\.?c\.?)$/i.test(t);
-
-export function isChordLine(line: string): boolean {
-    const items = line.trim().split(/\s+/);
-    return items.some(isChord) && items.every((t) => isChord(t) || isMarker(t));
-}
-
 /** Which letter each chord stands over, going by how wide the letters are and not by how many there are. */
-export function overWords(chords: string, words: string, width: Width): Mark[] {
+export function overWords(chords: string, words: string, width: Width, chordWidth = width): Mark[] {
     const edges = Array.from({ length: words.length + 1 }, (_, i) => width(words.slice(0, i)));
     const marks: Mark[] = [];
     for (const m of chords.matchAll(/\S+/g)) {
-        const x = width(chords.slice(0, m.index));
+        const x = chordWidth(chords.slice(0, m.index));
         let pos = edges.reduce((best, e, i) => Math.abs(e - x) < Math.abs(edges[best] - x) ? i : best, 0);
         // Nobody aims at the second letter or at the space before a word
         if (pos > 0 && /\s/.test(words[pos] ?? "") && /\S/.test(words[pos + 1] ?? "")) {
@@ -350,13 +344,16 @@ export function overWords(chords: string, words: string, width: Width): Mark[] {
     return marks;
 }
 
-/** Turns text with chords above the words into ChordPro lines, for a font whose letters are not all as wide. */
-export function placeByWidth(text: string, width: Width): string {
+/**
+ * Turns text with chords above the words into ChordPro lines, for a font whose letters are not all as wide.
+ * Each line can have a font of its own: chords are often smaller than the words.
+ */
+export function placeByWidth(text: string, widthOf: (line: string) => Width): string {
     const lines = text.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").split("\n"), out: string[] = [];
     for (let i = 0; i < lines.length; i++) {
         const next = lines[i + 1];
         if (isChordLine(lines[i]) && next?.trim() && !isChordLine(next)) {
-            out.push(putIn(next, overWords(lines[i], next, width), 0));
+            out.push(putIn(next, overWords(lines[i], next, widthOf(next), widthOf(lines[i])), 0));
             i++;
         } else {
             out.push(lines[i]);
@@ -367,7 +364,7 @@ export function placeByWidth(text: string, width: Width): string {
 
 /** A copied song or a part of one, with chords above the words or in brackets. */
 export function readPiece(text: string): SongDoc {
-    return readDoc(/^\s*\{\s*\w+\s*:?.*\}\s*$/m.test(text) ? text : textToChordPro(text, { title: "", artist: "" }), true);
+    return readDoc(/^\s*\{\s*\w+\s*:?.*\}\s*$/m.test(text) ? text : textToChordPro(nameParts(text), { title: "", artist: "" }), true);
 }
 
 /** Makes chords out of those typed among the words: in brackets, or on a line above them. */
