@@ -65,7 +65,12 @@ test.describe("pasting a song", () => {
         await expect(parts.getByRole("link", { name: "Words" })).toHaveAttribute("aria-current", "page");
         const { songs } = await (await page.request.get("/api/library")).json();
         const { songId, tabId } = songs.find((s: { title: string }) => s.title === "Mixed Boats");
-        await page.request.delete(`/api/song/${encodeURIComponent(songId)}`);
+        // The tab follows when the song gets another name
+        const url = `/api/song/${encodeURIComponent(songId)}`, { content } = await (await page.request.get(url)).json();
+        expect((await (await page.request.post(url, { data: { content: content.replace("Mixed Boats", "Other Boats") } })).json()).tabId).toBe(tabId);
+        const after = (await (await page.request.get("/api/library")).json()).songs.filter((s: { title: string }) => / Boats$/.test(s.title));
+        expect(after.find((s: { songId: string }) => s.songId === songId)).toMatchObject({ title: "Other Boats", tabId });
+        await page.request.delete(url);
         await page.request.delete(`/api/tab/${tabId}`);
     });
 });

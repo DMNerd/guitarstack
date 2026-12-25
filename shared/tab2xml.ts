@@ -63,6 +63,12 @@ function systems(text) {
     return out;
 }
 
+/** Whether all strings in a text belong to tabs with this many, which are the ones that get converted. */
+export function allConverted(text: string, strings: number): boolean {
+    const found = systems(text).reduce((n, s) => n + (s.lines.length === strings ? strings : 0), 0);
+    return found === text.split("\n").filter((l) => staffLine(l)).length;
+}
+
 function measures(sys) {
     const n = sys.lines.length, w = Math.max(...sys.lines.map((l) => l.body.length));
     // "1st verse" written between the strings is no first fret

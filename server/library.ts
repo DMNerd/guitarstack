@@ -9,8 +9,8 @@ import { checkLogin } from "./auth.ts";
 import { kv } from "./db.ts";
 import { getSong, search } from "./find.ts";
 import { checkSong, createSong, deleteSong, getSongFile, listSongs, pairUp, sameSong, updateSong } from "./songs.ts";
-import { createTab, getAllTabs, getConfigJSON, getTab, removeYoutube, updateTabFav } from "./tab.ts";
-import { type Youtube, YoutubeSchema } from "./zod.ts";
+import { createTab, getAllTabs, getConfigJSON, getTab, removeYoutube, updateTabFav, writeTabInfo } from "./tab.ts";
+import { type TabInfo, type Youtube, YoutubeSchema } from "./zod.ts";
 
 type Fail = (c: Context, e: unknown) => Response;
 
@@ -25,6 +25,26 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
 /** Saves the tab inside a song as a tab that plays. */
 async function saveTab({ sheet, tab }: SongParts): Promise<string | undefined> {
     return tab ? await createTab(new TextEncoder().encode(tab.xml), "musicxml", sheet.title, sheet.artist, `${sheet.title}.musicxml`, sheet.source || "text") : undefined;
+}
+
+/** Saves a song and its tab. Without its tab the song would be only half of what was sent, so then neither is kept. */
+async function saveNew(parts: SongParts, withSong = parts.chords): Promise<{ id?: string; tabId?: string }> {
+    const id = withSong ? await createSong(parts.text) : undefined;
+    try {
+        return { id, tabId: await saveTab(parts) };
+    } catch (e) {
+        id && await deleteSong(id);
+        throw e;
+    }
+}
+
+/** Gives the tab that was made from the text of a song the song's new name, unless another song goes with it. */
+async function renameTab(tab: TabInfo | undefined, songId: string, { title, artist }: { title: string; artist: string }): Promise<string | undefined> {
+    if (!tab?.source || sameSong(tab, (await listSongs()).filter((s) => s.id !== songId))) {
+        return undefined;
+    }
+    await writeTabInfo({ ...tab, title, artist });
+    return tab.id;
 }
 
 // Chord sheets are plain files, so what the list needs to remember about them is in the database.
@@ -157,9 +177,7 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
             if (saved) {
                 return { id: saved.id };
             }
-            const parts = songParts(song.chordPro), id = await createSong(parts.text);
-            await saveTab(parts);
-            return { id };
+            return { id: (await saveNew(songParts(song.chordPro), true)).id };
         });
     });
 
@@ -182,10 +200,7 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
     route("get", "/api/songs", async () => ({ songs: await listSongs() }));
     route("post", "/api/songs", async (c) => {
         const content = checkSong((await c.req.json()).content), parts = songParts(content);
-        return await inTurn(async () => ({
-            id: parts.chords ? await createSong(parts.text) : undefined,
-            tabId: await saveTab(parts),
-        }));
+        return await inTurn(() => saveNew(parts));
     });
     route("get", "/api/song/:id", async (c) => {
         const found = await getSongFile(c.req.param("id")!);
@@ -207,10 +222,11 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
     route("post", "/api/song/:id", async (c) => {
         const { content } = await c.req.json();
         return await inTurn(async () => {
-            await updateSong(c.req.param("id")!, content);
+            const id = c.req.param("id")!, tab = await tabOf((await getSongFile(id)).song);
+            await updateSong(id, content);
             // A tab that exists already may have its own sound and settings, so it stays as it is
             const parts = songParts(content);
-            return { tabId: (await tabOf(parts.sheet))?.id ?? await saveTab(parts) };
+            return { tabId: (await tabOf(parts.sheet))?.id ?? await renameTab(tab, id, parts.sheet) ?? await saveTab(parts) };
         });
     });
     route("post", "/api/song/:id/youtube", async (c) => {
