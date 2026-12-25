@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import type { SongSettings } from "../../shared/song-settings.ts";
 import { baseURL } from "./app.ts";
 import { router } from "./router.ts";
 
@@ -57,6 +58,7 @@ export interface Entry {
     tabId?: string;
     fav: boolean;
     openedAt?: string;
+    settings?: SongSettings;
 }
 
 export const songURL = (id: string) => `/songs/${encodeURIComponent(id)}`;

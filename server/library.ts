@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { Context, Hono } from "@hono/hono";
 import { parseChordPro, setYoutube } from "../shared/chordpro.ts";
 import { type SongParts, songParts } from "../shared/parts.ts";
+import { newest, readSettings, type SongSettings } from "../shared/song-settings.ts";
 import { youtubeID } from "../shared/youtube.ts";
 import { checkLogin } from "./auth.ts";
 import { kv } from "./db.ts";
@@ -28,7 +29,7 @@ async function saveTab({ sheet, tab }: SongParts): Promise<string | undefined> {
 
 // Chord sheets are plain files, so what the list needs to remember about them is in the database.
 // Tabs keep the same facts in their own config.
-async function remembered<T>(what: "song_fav" | "song_opened"): Promise<Map<string, T>> {
+async function remembered<T>(what: "song_fav" | "song_opened" | "song_settings"): Promise<Map<string, T>> {
     const all = new Map<string, T>();
     for await (const { key, value } of kv.list<T>({ prefix: [what] })) {
         all.set(String(key[1]), value);
@@ -37,7 +38,13 @@ async function remembered<T>(what: "song_fav" | "song_opened"): Promise<Map<stri
 }
 
 async function library() {
-    const [songs, tabs, favs, opened] = await Promise.all([listSongs(), getAllTabs(), remembered<boolean>("song_fav"), remembered<string>("song_opened")]);
+    const [songs, tabs, favs, opened, settings] = await Promise.all([
+        listSongs(),
+        getAllTabs(),
+        remembered<boolean>("song_fav"),
+        remembered<string>("song_opened"),
+        remembered<SongSettings>("song_settings"),
+    ]);
     return pairUp(songs, tabs).map(({ song, tab }) => ({
         title: (song ?? tab)!.title,
         artist: (song ?? tab)!.artist,
@@ -46,6 +53,7 @@ async function library() {
         tabId: tab?.id,
         fav: Boolean((song && favs.get(song.id)) || tab?.fav),
         openedAt: [song && opened.get(song.id), tab?.lastAccessAt].filter(Boolean).sort().at(-1),
+        settings: song && settings.get(song.id),
     })).sort((a, b) => a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist));
 }
 
@@ -183,7 +191,18 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
         const found = await getSongFile(c.req.param("id")!);
         await kv.set(["song_opened", found.song.id], new Date().toISOString());
         const tabId = (await tabOf(found.song))?.id;
-        return { ...found, tabId, youtube: await videoFor(found.song.youtube, tabId) };
+        const settings = (await kv.get<SongSettings>(["song_settings", found.song.id])).value ?? undefined;
+        return { ...found, tabId, youtube: await videoFor(found.song.youtube, tabId), settings };
+    });
+    // The key, the speed and the chord shapes of a song, the same on every device
+    route("post", "/api/song/:id/settings", async (c) => {
+        const sent = readSettings(await c.req.json());
+        return await inTurn(async () => {
+            const { song } = await getSongFile(c.req.param("id")!), key = ["song_settings", song.id];
+            const settings = readSettings(newest((await kv.get<SongSettings>(key)).value ?? {}, sent));
+            await kv.set(key, settings);
+            return { settings };
+        });
     });
     route("post", "/api/song/:id", async (c) => {
         const { content } = await c.req.json();
@@ -216,6 +235,7 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
         await deleteSong(id);
         await kv.delete(["song_fav", id]);
         await kv.delete(["song_opened", id]);
+        await kv.delete(["song_settings", id]);
         return {};
     });
 }

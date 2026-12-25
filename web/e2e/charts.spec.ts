@@ -45,12 +45,12 @@ test.describe("chord charts", () => {
         await expect(page.locator(".chord-list").getByText(/^1 of \d+ ›$/)).toBeVisible();
         await page.goto(`/songs/${encodeURIComponent(first)}`);
         await expect(page.locator(".chord-list").getByText(/^3 of \d+ ›$/)).toBeVisible();
-        await page.request.delete(`/api/song/${encodeURIComponent(first)}`);
 
         await page.getByRole("button", { name: "Key up" }).click();
         await page.getByRole("button", { name: "Key up" }).click();
         await page.locator(".sheet .chord", { hasText: "D" }).click();
         await expect(bubble(page).getByRole("img")).toHaveAttribute("aria-label", "D, from the lowest string: x x 0 2 3 2");
+        await page.request.delete(`/api/song/${encodeURIComponent(first)}`);
     });
 
     test("the list of chords stays open for the next song, with the song's own shapes", async ({ page }) => {

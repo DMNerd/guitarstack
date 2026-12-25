@@ -225,6 +225,37 @@ Deno.test({
 });
 
 Deno.test({
+    name: "what is picked for a song is the same on every device (HTTP)",
+    sanitizeOps: false,
+    sanitizeResources: false,
+    fn: async () => {
+        const headers = { ...await registerAndSignIn("test+ci@example.com"), "Content-Type": "application/json" };
+        const post = async (url: string, body: unknown) => await (await fetch(baseURL + url, { method: "POST", headers, body: JSON.stringify(body) })).json();
+        const get = async (url: string) => await (await fetch(baseURL + url, { headers })).json();
+        const add = async () => (await post("/api/songs", { content: "{title: Picked}\n{artist: Settings}\n\n[Am]la" })).id;
+        const id = await add(), address = `/api/song/${encodeURIComponent(id)}`;
+        assertEquals((await get(address)).settings, undefined);
+
+        const key = { value: 2, at: 20 }, speed = { value: 7, at: 10 }, shapes = { Am: { value: "x 0 2 2 1 0", at: 10 } };
+        // At the same moment, from two devices
+        await Promise.all([post(`${address}/settings`, { key }), post(`${address}/settings`, { speed, shapes })]);
+        assertEquals((await get(address)).settings, { key, speed, shapes });
+        // An older choice that arrives late changes nothing
+        assertEquals((await post(`${address}/settings`, { key: { value: 5, at: 15 } })).settings, { key, speed, shapes });
+        const inList = async (url: string) => (await get(url)).songs.find((s: { songId: string }) => s.songId === id).settings;
+        assertEquals([await inList("/api/library"), await inList("/api/library/copy")], [{ key, speed, shapes }, { key, speed, shapes }]);
+
+        assertEquals((await fetch(`${baseURL}${address}/settings`, { method: "POST", body: "{}" })).status, 400);
+        assertEquals((await post("/api/song/Missing/settings", { key })).msg, "Song not found");
+        // A new song of the same name starts afresh
+        await (await fetch(baseURL + address, { method: "DELETE", headers })).body?.cancel();
+        assertEquals(await add(), id);
+        assertEquals((await get(address)).settings, undefined);
+        await (await fetch(baseURL + address, { method: "DELETE", headers })).body?.cancel();
+    },
+});
+
+Deno.test({
     name: "a device can keep a copy of the songs (HTTP)",
     sanitizeOps: false,
     sanitizeResources: false,
