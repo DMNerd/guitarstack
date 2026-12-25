@@ -8,6 +8,7 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
   over to the next verse. The whole song is one text, and a chorus that comes again takes one line in it. Songs pasted from Word keep their chords in place.
 - **Find** searches Ultimate Guitar (or your own Freetar), Songsterr, [Akordy](https://akordy.kytary.cz/) and [Velký zpěvník](https://www.velkyzpevnik.cz/). The two Czech sites show their chords right
   in the app; the others open in a new tab. Songs from any site can be pasted as text. Marks like `1.` and `R:` become verses and the chorus.
+- **Less scrolling**: on a wide screen a song goes into two columns when all of it then fits. Longer songs scroll by themselves, at a speed kept for each song.
 - **Chord charts**: tap a chord to see where the fingers go and other ways to play it, or open all chords of the song above the words. A song can bring its own shapes with `{define: …}`. Also
   left-handed, and without internet.
 - **Both in one song**: paste a song and Guitarstack finds its chords and its tab by itself. Chords and tabs you save separately pair up by title and artist, and one switch moves between them.
