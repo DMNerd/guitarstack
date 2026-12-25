@@ -19,6 +19,13 @@ export function isChord(text: string): boolean {
     return t !== "" && CHORD.test(t);
 }
 
+const isSign = (t: string) => /^(?:[-–—|:.,/*%~]+|\(?x?\d+x?\)?|n\.?c\.?)$/i.test(t);
+
+export function isChordLine(line: string): boolean {
+    const items = line.trim().split(/\s+/);
+    return items.some(isChord) && items.every((t) => isChord(t) || isSign(t));
+}
+
 /** Applies a change to the root and the bass of a chord. Anything that is not a chord stays as it is. */
 function mapNotes(chord: string, change: (note: string) => string): string {
     const m = CHORD.exec(chord);
@@ -217,6 +224,10 @@ function bodyToChordPro(content: string): string {
             } else {
                 out.push(l.items.reduce((s, x) => s + (x.glued || !s ? "" : " ") + mark(x), ""));
             }
+        } else if (/^\s*\{chorus(?::[^{}]*)?\}\s*$/.test(l.text)) {
+            // Stands for a whole part, so it is never inside another one
+            close();
+            out.push("", l.text.trim(), "");
         } else if (!l.inline && (!started || l.text.trimStart().startsWith("#"))) {
             out.push(`{comment: ${l.text.trim().replace(/^#+/, "").replace(/[{}]/g, "").trim()}}`);
         } else {
@@ -234,6 +245,8 @@ export interface SourceInfo {
     capo?: number;
     tuning?: string;
     source?: string;
+    /** A remark about the song, shown above it. */
+    note?: string;
 }
 
 export function textToChordPro(content: string, info: SourceInfo): string {
@@ -249,6 +262,10 @@ export function textToChordPro(content: string, info: SourceInfo): string {
     }
     if (info.tuning) {
         head.push(`{comment: Tuning: ${info.tuning}}`);
+    }
+    const note = info.note?.replace(/[{}\n]/g, " ").trim();
+    if (note) {
+        head.push(`{comment: ${note}}`);
     }
     if (info.source) {
         head.push(`# Source: ${info.source}`);
