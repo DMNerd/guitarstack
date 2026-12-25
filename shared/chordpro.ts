@@ -251,6 +251,7 @@ export interface SourceInfo {
     capo?: number;
     tuning?: string;
     source?: string;
+    instrument?: string;
     /** A remark about the song, shown above it. */
     note?: string;
 }
@@ -265,6 +266,9 @@ export function textToChordPro(content: string, info: SourceInfo): string {
     }
     if (info.capo) {
         head.push(`{capo: ${info.capo}}`);
+    }
+    if (info.instrument && info.instrument !== "guitar") {
+        head.push(`{x_instrument: ${info.instrument}}`);
     }
     if (info.tuning) {
         head.push(`{comment: Tuning: ${info.tuning}}`);
@@ -306,6 +310,8 @@ export interface Sheet {
     capo: number;
     tuning: string;
     source: string;
+    /** The instrument its chords and tabs are for, when the song says so. */
+    instrument: string;
     /** The id of the video that goes with the song. */
     youtube: string;
     /** Finger positions that the song brings along, by chord. */
@@ -369,7 +375,7 @@ export function toWords(line: string): Word[] {
 }
 
 export function parseChordPro(content: string): Sheet {
-    const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, tuning: "", source: "", youtube: "", defines: {}, sections: [] };
+    const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, tuning: "", source: "", instrument: "", youtube: "", defines: {}, sections: [] };
     let section: Section | null = null, inTab = false;
     const repeats: { line: SheetLine & { kind: "chorus" }; after: number }[] = [];
     const add = (line: SheetLine) => {
@@ -388,6 +394,8 @@ export function parseChordPro(content: string): Sheet {
                 sheet[name] ||= value;
             } else if (name === "capo") {
                 sheet.capo = parseInt(value) || 0;
+            } else if (name === "x_instrument") {
+                sheet.instrument ||= value.toLowerCase();
             } else if (name === "x_youtube") {
                 sheet.youtube ||= youtubeID(value);
             } else if (name === "define" || name === "chord") {

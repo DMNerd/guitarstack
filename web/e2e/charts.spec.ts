@@ -84,7 +84,46 @@ test.describe("chord charts", () => {
         await open(page, "{comment: Tuning: D A D G A D}\n\n[C]Down by the [G]water");
         await page.locator(".sheet .chord", { hasText: "C" }).click();
         await expect(bubble(page)).toHaveCount(0);
-        await expect(page.getByText("Chords in this song")).toHaveCount(0);
+        await page.getByText("Chords in this song").click();
+        await expect(page.getByText("No guitar charts for the tuning D A D G A D.")).toBeVisible();
+        // Another instrument has them, and the way back stays
+        await page.getByLabel("Charts for").selectOption("mandolin");
+        await expect(page.locator(".chord-list svg")).toHaveCount(2);
+        await page.getByLabel("Charts for").selectOption("guitar");
+        await expect(page.locator(".chord-list svg")).toHaveCount(0);
+        await expect(page.getByLabel("Charts for")).toBeVisible();
+    });
+
+    test("ukulele and mandolin have their own charts, for one song or for all", async ({ page }) => {
+        await open(page, "\n[C]Down by the [G]water");
+        await page.getByText("Chords in this song").click();
+        const list = page.locator(".chord-list"), first = list.getByRole("button").first();
+        await expect(first).toHaveAttribute("aria-label", /^C, from the lowest string: x 3 2 0 1 0\./);
+        await page.getByLabel("Charts for").selectOption("ukulele");
+        await expect(first).toHaveAttribute("aria-label", /^C, from the G string: 0 0 0 3\./);
+        await expect(list.locator("svg")).toHaveCount(2);
+        await first.click();
+        await expect(first).toHaveAttribute("aria-label", /Shape 2 of/);
+        // The shape for the guitar is another one
+        await page.getByLabel("Charts for").selectOption("guitar");
+        await expect(first).toHaveAttribute("aria-label", /Shape 1 of/);
+        await page.getByLabel("Charts for").selectOption("ukulele");
+        await page.reload();
+        await expect(first).toHaveAttribute("aria-label", /^C, from the G string: .*Shape 2 of/);
+        await page.request.delete(`/api/song/${encodeURIComponent(id)}`);
+
+        // The next song has the same name
+        await page.evaluate(() => localStorage.clear());
+        await page.goto("/settings");
+        await page.getByLabel("Chord charts for").selectOption("mandolin");
+        await open(page, "\n[D]Up the [G]hill");
+        await page.getByText("Chords in this song").click();
+        await expect(first).toHaveAttribute("aria-label", /^D, from the G string: 2 0 0 2\./);
+        await page.request.delete(`/api/song/${encodeURIComponent(id)}`);
+        // The song knows best what it is for
+        await page.evaluate((song) => localStorage.removeItem(`song-settings:${song}`), id);
+        await open(page, "{x_instrument: ukulele}\n\n[G]Down the [C]hill");
+        await expect(first).toHaveAttribute("aria-label", /^G, from the G string: 0 2 3 2\./);
     });
 
     test("left-handed charts are the other way round", async ({ page }) => {

@@ -57,3 +57,52 @@ Deno.test("one finger over several strings is a barre", () => {
     });
     assert.deepEqual(toChart(readShape("frets x 0 2 2 1 0")!).fingers.slice(0, 3), [[6, "x"], [5, 0], [4, 2, ""]]);
 });
+
+Deno.test("ukulele and mandolin shapes are worked out, the usual ones first", () => {
+    const usual = {
+        ukulele: {
+            C: "0 0 0 3",
+            G: "0 2 3 2",
+            F: "2 0 1 0",
+            D: "2 2 2 0",
+            A: "2 1 0 0",
+            E: "4 4 4 2",
+            Am: "2 0 0 0",
+            Dm: "2 2 1 0",
+            Em: "0 4 3 2",
+            Bm: "4 2 2 2",
+            Bb: "3 2 1 1",
+            G7: "0 2 1 2",
+            C7: "0 0 0 1",
+            A7: "0 1 0 0",
+            F7: "2 3 1 3",
+        },
+        mandolin: {
+            G: "0 0 2 3",
+            C: "0 2 3 0",
+            D: "2 0 0 2",
+            E: "1 2 2 0",
+            F: "5 3 0 1",
+            Am: "2 2 3 0",
+            Em: "0 2 2 0",
+            Dm: "2 0 0 1",
+            Bm: "4 0 2 2",
+            Gm: "0 0 1 3",
+            D7: "2 0 3 2",
+            G7: "0 0 2 1",
+            A7: "2 2 4 3",
+        },
+    };
+    for (const [instrument, chords] of Object.entries(usual) as ["ukulele" | "mandolin", Record<string, string>][]) {
+        for (const [chord, frets] of Object.entries(chords)) {
+            assert.equal(inWords(shapesFor(chord, book, {}, instrument).shapes[0]), frets, `${instrument} ${chord}`);
+        }
+        // Every kind of chord has some, also those with more notes than strings
+        for (const kind of ["dim7", "m7b5", "maj7", "9", "13", "maj13", "sus2", "aug", "5"]) {
+            assert.ok(shapesFor(`F#${kind}`, book, {}, instrument).shapes.length, `${instrument} F#${kind}`);
+        }
+        assert.equal(shapesFor("D/F#", book, {}, instrument).without, "F#");
+    }
+    // The song's own shape counts here too
+    assert.equal(inWords(shapesFor("G", book, { G: "frets 7 5 5 3" }, "mandolin").shapes[0]), "7 5 5 3");
+});

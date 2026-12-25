@@ -4,6 +4,8 @@
 import * as Note from "@dmnerd/microtonal/note";
 import { splitChord } from "./chordpro.ts";
 import { readTuning } from "./fretboard.ts";
+import { type InstrumentName, INSTRUMENTS } from "./instruments.ts";
+import { workOut } from "./work-out.ts";
 
 export interface Shape {
     /** From the lowest string: -1 is not played, 0 is open, 1 is the fret where the chart starts. */
@@ -19,7 +21,7 @@ export interface ShapeBook {
 
 const KEYS = ["C", "Csharp", "D", "Eb", "E", "F", "Fsharp", "G", "Ab", "A", "Bb", "B"];
 const BASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
-const OPEN = [40, 45, 50, 55, 59, 64];
+const OPEN = INSTRUMENTS.guitar.open;
 
 /** The kinds of chords in chords-db, with their notes in semitones above the root. The first three make the chord. */
 const NOTES: Record<string, number[]> = {
@@ -127,6 +129,21 @@ function powerChords(root: number): Shape[] {
     }).sort((a, b) => a.baseFret - b.baseFret);
 }
 
+/** The shape most players use, where another one is a little easier. By strings, root and kind. */
+const USUAL: Record<string, number[]> = { "ukulele 4 minor": [0, 4, 3, 2], "mandolin 5 major": [5, 3, 0, 1] };
+
+/** From frets counted on the neck. High up, the chart starts at the lowest finger. */
+function toShape(frets: number[]): Shape {
+    const up = Math.max(...frets) > 5 ? Math.min(...frets.filter((f) => f > 0)) - 1 : 0;
+    return { frets: frets.map((f) => f > 0 ? f - up : f), fingers: frets.map(() => 0), baseFret: 1 + up };
+}
+
+function forFourStrings(instrument: InstrumentName, root: number, kind: string): Shape[] {
+    const notes = kind === "5" ? [0, 7] : NOTES[kind], usual = USUAL[`${instrument} ${root} ${kind}`];
+    const found = notes ? workOut(INSTRUMENTS[instrument], root, notes) : [];
+    return (usual ? [usual, ...found.filter((f) => f.join() !== usual.join())] : found).map(toShape);
+}
+
 /** A shape that a song brings along, or null when it can't be read. */
 export function readShape(text: string): Shape | null {
     const numbers = (name: string) => new RegExp(`\\b${name}((?:\\s+(?:-?\\d+|[xXnN]))+)`).exec(text)?.[1].trim().split(/\s+/).map((n) => /^\d+$/.test(n) ? Number(n) : -1);
@@ -134,16 +151,15 @@ export function readShape(text: string): Shape | null {
     if (!frets || frets.length < 4 || frets.length > 8 || Math.max(...frets) > 24) {
         return null;
     }
-    // High on the neck, the chart starts at the lowest finger
-    const up = Math.max(...frets) > 5 ? Math.min(...frets.filter((f) => f > 0)) - 1 : 0;
-    return { frets: frets.map((f) => f > 0 ? f - up : f), fingers: frets.map((_, i) => Math.max(fingers[i] ?? 0, 0)), baseFret: base + up };
+    const shape = toShape(frets);
+    return { ...shape, fingers: frets.map((_, i) => Math.max(fingers[i] ?? 0, 0)), baseFret: base + shape.baseFret - 1 };
 }
 
 /**
  * The shapes for a chord, the usual one first. When there are none with its bass note, they are for the
  * chord alone and `without` names the bass.
  */
-export function shapesFor(chord: string, book: ShapeBook, defines: Record<string, string> = {}): { shapes: Shape[]; without: string } {
+export function shapesFor(chord: string, book: ShapeBook, defines: Record<string, string> = {}, instrument: InstrumentName = "guitar"): { shapes: Shape[]; without: string } {
     const own = Object.hasOwn(defines, chord) ? readShape(defines[chord]) : null;
     if (own) {
         return { shapes: [own], without: "" };
@@ -153,6 +169,11 @@ export function shapesFor(chord: string, book: ShapeBook, defines: Record<string
         return { shapes: [], without: "" };
     }
     const root = Note.chroma(parts.root), kind = kindOf(parts.quality), bass = parts.bass ? Note.chroma(parts.bass) : root;
+    if (instrument !== "guitar") {
+        const shapes = forFourStrings(instrument, root, kind);
+        // Nobody hears a bass on four high strings, but the chord has to be right without it
+        return { shapes, without: shapes.length && bass !== root ? parts.bass : "" };
+    }
     const find = (name: string, bass: number | null) => (book.chords[KEYS[root]]?.find((c) => c.suffix === name)?.positions ?? []).filter((s) => isRight(s, root, kind, bass));
     if (bass !== root && (kind === "major" || kind === "minor")) {
         const shapes = find(`${kind === "minor" ? "m" : ""}/${BASSES[bass]}`, bass);

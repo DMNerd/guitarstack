@@ -1,9 +1,10 @@
 // Chord charts: the drawing and the shapes. Loaded when the first chart is opened, see components/ChordChart.vue.
 import book from "@tombatossals/chords-db/lib/guitar.json";
 import { SVGuitarChord } from "svguitar";
+import type { InstrumentName } from "../../shared/instruments.ts";
 import { type Shape, type ShapeBook, shapesFor, toChart } from "../../shared/shapes.ts";
 
-export const findShapes = (chord: string, defines: Record<string, string>) => shapesFor(chord, book as unknown as ShapeBook, defines);
+export const findShapes = (chord: string, defines: Record<string, string>, instrument: InstrumentName) => shapesFor(chord, book as unknown as ShapeBook, defines, instrument);
 
 export function draw(into: HTMLElement, shape: Shape, leftHanded: boolean): void {
     const { fingers, barres, position, strings, frets } = toChart(shape);
@@ -22,7 +23,8 @@ export function draw(into: HTMLElement, shape: Shape, leftHanded: boolean): void
         fretLabelFontSize: 44,
         fretLabelFormat: "number",
         strokeWidth: 3,
-        sidePadding: 0.12,
+        // The strings are as far apart on every instrument
+        sidePadding: 0.5 - 0.076 * (strings - 1),
         // All charts are as high, also those without x and o above. The name stands in the page, not in here
         fixedDiagramPosition: true,
         titleFontSize: 1,

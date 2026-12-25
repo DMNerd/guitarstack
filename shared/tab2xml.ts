@@ -1,6 +1,12 @@
 // deno-lint-ignore-file
 // @ts-nocheck Plain string work, covered by tab2xml_test.ts
 // Text tab -> MusicXML. Strings and frets are exact; timing is estimated from the spacing between the notes.
+/** Instruments that are told by the names of their strings, or by what the song says. Banjos are tuned to open G. */
+const OTHERS = {
+    mandolin: { open: [55, 62, 69, 76], name: "Mandolin", program: 26 },
+    ukulele: { open: [67, 60, 64, 69], name: "Ukulele", program: 25 },
+    banjo: { open: [67, 50, 55, 59, 62], name: "Banjo", program: 106 },
+};
 const STD = { 4: [28, 33, 38, 43], 5: [23, 28, 33, 38, 43], 6: [40, 45, 50, 55, 59, 64], 7: [35, 40, 45, 50, 55, 59, 64], 8: [30, 35, 40, 45, 50, 55, 59, 64] };
 const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11, H: 11 }, NAMES = [["C", 0], ["C", 1], ["D", 0], ["D", 1], ["E", 0], ["F", 0], ["F", 1], ["G", 0], ["G", 1], ["A", 0], ["A", 1], ["B", 0]];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -131,11 +137,17 @@ function unitOf(ms, pad) {
     return best;
 }
 
-function tuningOf(t, n, sys) {
-    const std = STD[n];
+/** The names of the strings of the first tab in a text, from left to right on the neck. */
+export function tabStrings(text: string): string[] {
+    return systems(text)[0]?.lines.map((l) => l.label.toUpperCase()).reverse() ?? [];
+}
+
+function tuningOf(t, n, sys, other) {
+    const std = other?.open ?? STD[n];
     let names = (t || "").replace(/\(.*?\)/g, "").trim().split(/\s+/).filter(Boolean);
     if (names.length !== n) names = sys.lines.map((l) => l.label).reverse();
     if (names.length !== n || names.some((x) => pc(x) === null)) return std;
+    if (other && !names.some((x, i) => pc(x) !== std[i] % 12)) return std;
     return std.map((v, i) => {
         const d = ((pc(names[i]) - v) % 12 + 18) % 12 - 6;
         return v + d;
@@ -144,7 +156,7 @@ function tuningOf(t, n, sys) {
 
 export function tabToMusicXML(
     text: string,
-    info: { title?: string; artist?: string; tuning?: string; capo?: number } = {},
+    info: { title?: string; artist?: string; tuning?: string; capo?: number; instrument?: string } = {},
 ): { xml: string; bars: number; notes: number; strings: number; tempo: number } {
     text = text.replace(/\r/g, "").replace(/\u00a0/g, " ").replace(/\t/g, "    ");
     let sy = systems(text);
@@ -155,7 +167,11 @@ export function tabToMusicXML(
     });
     const n = +Object.keys(count).sort((a, b) => count[b] - count[a])[0];
     sy = sy.filter((s) => s.lines.length === n);
-    const tune = tuningOf(info.tuning, n, sy[0]), parts = sy.map((s) => ({ ...s, ms: measures(s) })), all = parts.flatMap((p) => p.ms);
+    const labels = sy[0].lines.map((l) => pc(l.label)).reverse(), named = Object.values(OTHERS).find((o) => o.open.length === n && o.open.every((v, i) => v % 12 === labels[i]));
+    // A song for another instrument can have a tab for the bass, which its strings tell
+    const said = OTHERS[info.instrument], apart = (open) => open.filter((v, i) => v % 12 !== labels[i]).length;
+    const other = named ?? (said?.open.length === n && !(labels.every((l) => l !== null) && apart(STD[n]) < apart(said.open)) ? said : null);
+    const tune = tuningOf(info.tuning, n, sy[0], other), parts = sy.map((s) => ({ ...s, ms: measures(s) })), all = parts.flatMap((p) => p.ms);
     const firsts = all.filter((m) => m.ev.length).map((m) => m.ev[0].c).sort((a, b) => a - b);
     if (!firsts.length) throw new Error("The tab has no notes.");
     const songPad = Math.min(firsts[Math.floor(firsts.length * 0.15)], 4), songUnit = unitOf(all, songPad) || 2, bars = [];
@@ -244,8 +260,10 @@ export function tabToMusicXML(
     }).join("\n");
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><work><work-title>${esc(info.title || "")}</work-title></work><identification><creator type="composer">${
         esc(info.artist || "")
-    }</creator></identification><part-list><score-part id="P1"><part-name>${n < 6 ? "Bass" : "Guitar"}</part-name><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>${
-        n < 6 ? 34 : 26
+    }</creator></identification><part-list><score-part id="P1"><part-name>${
+        other?.name ?? (n < 6 ? "Bass" : "Guitar")
+    }</part-name><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>${
+        other?.program ?? (n < 6 ? 34 : 26)
     }</midi-program></midi-instrument></score-part></part-list><part id="P1">\n${body}\n</part></score-partwise>`;
     return { xml, bars: bars.length, notes, strings: n, tempo };
 }

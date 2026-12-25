@@ -26,6 +26,7 @@ export default defineComponent({
                 preferredInstrument: "none",
                 germanNotes: false,
                 leftHanded: false,
+                chartInstrument: "guitar",
             },
             isProcessing: false,
             canKeep,
@@ -142,6 +143,14 @@ export default defineComponent({
             Group the song list by artist
             <span class="form-check form-switch"><input id="groupByArtist" v-model="setting.groupByArtist" class="form-check-input" type="checkbox" role="switch"></span>
         </label>
+        <div class="setting">
+            <label for="chartInstrument">Chord charts for</label>
+            <select id="chartInstrument" class="form-select" v-model="setting.chartInstrument">
+                <option value="guitar">Guitar</option>
+                <option value="ukulele">Ukulele</option>
+                <option value="mandolin">Mandolin</option>
+            </select>
+        </div>
         <label class="switch setting" for="leftHanded">
             Left-handed chord charts
             <span class="form-check form-switch"><input id="leftHanded" v-model="setting.leftHanded" class="form-check-input" type="checkbox" role="switch"></span>
