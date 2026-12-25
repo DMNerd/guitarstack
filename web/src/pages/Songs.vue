@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
 import { fretboardURL, readTuning, songChords } from "../../../shared/fretboard.ts";
 import { fitsShapes } from "../../../shared/shapes.ts";
+import { FASTEST, SLOWEST } from "../../../shared/song-settings.ts";
 import { api, type Entry, message, neighbours, offline, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
 import ChordChart from "../components/ChordChart.vue";
@@ -11,6 +12,7 @@ import ChordSheet from "../components/ChordSheet.vue";
 import PartSwitch from "../components/PartSwitch.vue";
 import SongVideo from "../components/SongVideo.vue";
 import { getLibrary, getSong } from "../offline.ts";
+import { choose, forgetSettings, settingsOf, takeOver } from "../song-settings.ts";
 
 const route = useRoute(), router = useRouter();
 const { germanNotes: german, groupByArtist } = getSetting();
@@ -58,7 +60,7 @@ const songError = ref("");
 const sheet = computed(() => parseChordPro(content.value));
 const current = computed(() => songs.value?.find((s) => s.songId === id.value));
 
-// Key and speed are kept for each song, the size for all of them, on this device
+// Key, speed and chord shapes are kept for each song on all devices, the size for all songs on this one
 const read = (name: string, fallback: number) => Number(localStorage.getItem(name) ?? fallback) || fallback;
 const steps = ref(0);
 const size = ref(read("song-size", 20));
@@ -74,11 +76,7 @@ const within = (n: number) => ((n % 12) + 12) % 12;
 
 function setKey(up: number) {
     steps.value = within(up);
-    if (steps.value) {
-        localStorage.setItem(`song-key:${id.value}`, String(steps.value));
-    } else {
-        localStorage.removeItem(`song-key:${id.value}`);
-    }
+    choose(id.value, { key: steps.value });
 }
 
 // ---- Tuning Visualizer
@@ -107,11 +105,11 @@ const cards = computed(() => songChords(sheet.value, steps.value).map(card).filt
 const showChords = ref(localStorage.getItem("song-chords") === "1");
 watch(showChords, (v) => localStorage.setItem("song-chords", v ? "1" : "0"));
 
-/** The shape picked for a chord, kept for each song on this device. */
+/** The shape picked for a chord, kept for each song. */
 const shapes = ref<Record<string, string>>({});
 function setShape(chord: string, shape: string) {
     shapes.value[chord] = shape;
-    localStorage.setItem(`song-shapes:${id.value}`, JSON.stringify(shapes.value));
+    choose(id.value, { shape: [chord, shape] });
 }
 
 const picked = ref<ReturnType<typeof card>>();
@@ -194,7 +192,7 @@ watch(two, (now) => {
 function setSpeed(to: number) {
     speed.value = to;
     localStorage.setItem("song-speed", String(to));
-    localStorage.setItem(`song-speed:${id.value}`, String(to));
+    choose(id.value, { speed: to });
 }
 
 const scrolling = ref(false);
@@ -246,9 +244,20 @@ function opened() {
     }
 }
 
+function showSettings() {
+    const { key, speed: own, shapes: picks } = settingsOf(id.value);
+    steps.value = key?.value ?? 0;
+    speed.value = own?.value ?? read("song-speed", 4);
+    shapes.value = Object.fromEntries(Object.entries(picks ?? {}).map(([chord, { value }]) => [chord, value]));
+}
+
 async function load() {
     try {
         songs.value = await getLibrary();
+        for (const { songId, settings } of songs.value) {
+            songId && takeOver(songId, settings);
+        }
+        scrolling.value || showSettings();
         listError.value = "";
     } catch (e) {
         listError.value = message(e);
@@ -265,12 +274,12 @@ async function open() {
     if (!wanted) {
         return;
     }
-    steps.value = within(Number(localStorage.getItem(`song-key:${wanted}`)) || 0);
-    shapes.value = JSON.parse(localStorage.getItem(`song-shapes:${wanted}`) ?? "{}");
-    speed.value = read(`song-speed:${wanted}`, read("song-speed", 4));
+    showSettings();
     try {
         const answer = await getSong(wanted);
         if (id.value === wanted) {
+            offline.value || takeOver(wanted, answer.settings);
+            showSettings();
             content.value = answer.content;
             tabId.value = answer.tabId;
             youtube.value = answer.youtube;
@@ -300,6 +309,8 @@ async function refresh() {
     if (!answer || offline.value || id.value !== wanted) {
         return;
     }
+    takeOver(wanted, answer.settings);
+    scrolling.value || showSettings();
     content.value = answer.content;
     tabId.value = answer.tabId;
     if (youtube.value !== answer.youtube) {
@@ -330,6 +341,7 @@ async function remove() {
     }
     try {
         await api(`/song/${encodeURIComponent(id.value)}`, undefined, "DELETE");
+        forgetSettings(id.value);
         await load();
         router.push("/songs");
     } catch (e) {
@@ -496,9 +508,9 @@ onBeforeUnmount(() => {
 
                     <div v-if="scrolling" class="scroll-bar" role="group" aria-label="Scrolling">
                         <span class="quiet">Speed</span>
-                        <button type="button" class="btn btn-secondary" aria-label="Slower" :disabled="speed <= 1" @click="setSpeed(speed - 1)">−</button>
+                        <button type="button" class="btn btn-secondary" aria-label="Slower" :disabled="speed <= SLOWEST" @click="setSpeed(speed - 1)">−</button>
                         <output>{{ speed }}</output>
-                        <button type="button" class="btn btn-secondary" aria-label="Faster" :disabled="speed >= 15" @click="setSpeed(speed + 1)">+</button>
+                        <button type="button" class="btn btn-secondary" aria-label="Faster" :disabled="speed >= FASTEST" @click="setSpeed(speed + 1)">+</button>
                         <button type="button" class="btn btn-primary" @click="stop()">Stop</button>
                     </div>
                 </template>

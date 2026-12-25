@@ -1,5 +1,6 @@
 // Keeps a copy of the songs on this device, for when Guitarstack can't be reached. The app itself
 // is kept by ../service-worker.js. Browsers allow both only at https addresses and on localhost.
+import type { SongSettings } from "../../shared/song-settings.ts";
 import { api, type Entry, message, offline } from "./api.ts";
 import { isFirefox } from "./app.ts";
 
@@ -7,6 +8,8 @@ export interface Song {
     content: string;
     tabId?: string;
     youtube?: string;
+    /** Only from the server. The device has them already, see song-settings.ts. */
+    settings?: SongSettings;
 }
 
 interface Copy {
