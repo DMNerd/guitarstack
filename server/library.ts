@@ -157,8 +157,8 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
             if (saved) {
                 return { id: saved.id };
             }
-            const id = await createSong(song.chordPro);
-            await saveTab(songParts(song.chordPro));
+            const parts = songParts(song.chordPro), id = await createSong(parts.text);
+            await saveTab(parts);
             return { id };
         });
     });
@@ -183,7 +183,7 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
     route("post", "/api/songs", async (c) => {
         const content = checkSong((await c.req.json()).content), parts = songParts(content);
         return await inTurn(async () => ({
-            id: parts.chords ? await createSong(content) : undefined,
+            id: parts.chords ? await createSong(parts.text) : undefined,
             tabId: await saveTab(parts),
         }));
     });

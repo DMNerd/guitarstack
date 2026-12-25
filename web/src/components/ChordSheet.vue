@@ -27,8 +27,14 @@ function tap(e: MouseEvent) {
 <template>
     <div class="sheet" :class="{ tappable }" @click="tap">
         <section v-for="(section, i) in sheet.sections" :key="i" :class="{ chorus: section.type === 'chorus' }">
-            <h2 v-if="section.name">{{ section.name }}</h2>
-            <ChordLines :lines="section.lines" :show="show" />
+            <details v-if="section.type === 'notes'">
+                <summary>{{ section.name }}</summary>
+                <ChordLines :lines="section.lines" :show="show" />
+            </details>
+            <template v-else>
+                <h2 v-if="section.name">{{ section.name }}</h2>
+                <ChordLines :lines="section.lines" :show="show" />
+            </template>
         </section>
     </div>
 </template>
@@ -72,6 +78,20 @@ function tap(e: MouseEvent) {
             text-decoration: underline;
         }
     }
+}
+
+summary {
+    width: fit-content;
+    min-height: 44px;
+    font-size: 0.85em;
+    font-weight: 600;
+    line-height: 44px;
+    color: var(--muted);
+}
+
+details :deep(p) {
+    max-width: 65ch;
+    margin-bottom: 0.7em;
 }
 
 h2 {

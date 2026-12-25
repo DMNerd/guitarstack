@@ -7,6 +7,14 @@ export interface SongParts {
     /** Whether there is anything to sing or strum from. */
     chords: boolean;
     tab: { xml: string; bars: number; notes: number } | null;
+    /** What to keep as the song's text. The tab is left out when it is kept on its own and no chords go with it. */
+    text: string;
+}
+
+/** The song without its tab, and without the names that stood over nothing else. */
+function withoutTab(content: string): string {
+    return content.replace(/^\s*\{(?:start_of_tab|sot)\b.*\}\s*$[^]*?^\s*\{(?:end_of_tab|eot)\}\s*$\n?/gim, "")
+        .replace(/^\{start_of_(\w+).*\}\n\s*\{end_of_\1\}\n?/gm, "").replace(/\n{3,}/g, "\n\n");
 }
 
 export function songParts(content: string): SongParts {
@@ -35,5 +43,6 @@ export function songParts(content: string): SongParts {
         }
     }
     // A tab may carry a few remarks, but a text of some length is worth keeping
-    return { sheet, chords: !tab || chordLines > 0 || wordLines >= 4, tab };
+    const chords = !tab || chordLines > 0 || wordLines >= 4;
+    return { sheet, chords, tab, text: tab && chords && !chordLines ? withoutTab(content) : content };
 }

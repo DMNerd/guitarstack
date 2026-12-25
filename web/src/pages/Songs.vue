@@ -449,7 +449,7 @@ onBeforeUnmount(() => {
                             <p>
                                 {{ sheet.artist }}<template v-if="sheet.capo">{{ sheet.artist ? ", " : "" }}capo {{ sheet.capo }}</template>
                             </p>
-                            <PartSwitch v-if="!offline" :song-id="id" :tab-id="tabId" now="chords" />
+                            <PartSwitch v-if="!offline" :song-id="id" :tab-id="tabId" now="chords" :only-words="!keys.length" />
                         </div>
                         <div class="ways">
                             <button v-if="fitsInTwo && !scrolling" type="button" class="btn btn-secondary" @click="oneColumn = !oneColumn">{{ two ? "One column" : "Two columns" }}</button>

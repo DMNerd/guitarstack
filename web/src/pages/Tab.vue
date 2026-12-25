@@ -65,6 +65,7 @@ export default defineComponent({
             showAudioList: false,
             tab: {},
             songId: undefined,
+            onlyWords: false,
             tuningVisualizer: null,
             playing: false,
             enableCountIn: false,
@@ -503,6 +504,7 @@ export default defineComponent({
                 this.youtubeList = data.youtubeList;
                 this.audioList = data.audioList;
                 this.songId = data.songId;
+                this.onlyWords = data.onlyWords;
                 document.title = `${data.tab.title} - Guitarstack`;
             }
 
@@ -1836,7 +1838,7 @@ export default defineComponent({
                 </div>
                 <button v-if="isLoggedIn" type="button" class="btn btn-secondary" @click="edit()">Edit</button>
             </div>
-            <PartSwitch :song-id="songId" :tab-id="tabID" now="tab" />
+            <PartSwitch :song-id="songId" :tab-id="tabID" now="tab" :only-words="onlyWords" />
             <a v-if="fretboardLink" class="btn btn-secondary fretboard" :href="fretboardLink" target="_blank" rel="noopener">Show on fretboard</a>
             <p v-if="tab.source" class="made">Made from a text tab. The timing is worked out from the spacing, so check it by ear.</p>
         </div>

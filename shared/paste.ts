@@ -1,6 +1,7 @@
 // Reads a song that was copied from a web page: its title, artist, key, capo and tuning.
 import { isChord, isChordLine, type SourceInfo, textToChordPro } from "./chordpro.ts";
 import { nameParts } from "./marks.ts";
+import { takeApart } from "./mixed.ts";
 import { isStaffLine } from "./tab2xml.ts";
 
 export interface Pasted extends SourceInfo {
@@ -76,5 +77,10 @@ function readField(found: Pasted, name: string, value: string): boolean {
 }
 
 export function pastedToChordPro(song: Pasted): string {
-    return textToChordPro(nameParts(song.text), song);
+    const apart = takeApart(song.text, [song.title, song.artist]);
+    if (!apart) {
+        return textToChordPro(nameParts(song.text), song);
+    }
+    const notes = apart.notes.map((n) => `{comment: ${n.replace(/[{}]/g, "")}}\n`).join("");
+    return textToChordPro(apart.text, song) + (notes && `\n{start_of_notes: Notes}\n${notes}{end_of_notes}\n`);
 }
