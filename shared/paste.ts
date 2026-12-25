@@ -1,15 +1,18 @@
 // Reads a song that was copied from a web page: its title, artist, key, capo and tuning.
 import { isChord, isChordLine, type SourceInfo, textToChordPro } from "./chordpro.ts";
+import { byName, byStrings } from "./instruments.ts";
 import { nameParts } from "./marks.ts";
 import { takeApart } from "./mixed.ts";
-import { isStaffLine } from "./tab2xml.ts";
+import { isStaffLine, tabStrings } from "./tab2xml.ts";
 
 export interface Pasted extends SourceInfo {
     /** The song without the lines that only describe it. */
     text: string;
 }
 
-const HEADING = /^(.{1,120}?)\s+(?:guitar |bass |ukulele )?(?:chords|tabs?)(?:\s*\(?ver(?:sion)?\.? ?\d+\)?)?\s+by\s+(.{1,120})$/i;
+const HEADING = /^(.{1,120}?)\s+(?:guitar |bass |ukulele |mandolin )?(?:chords|tabs?)(?:\s*\(?ver(?:sion)?\.? ?\d+\)?)?\s+by\s+(.{1,120})$/i;
+/** "Mandolin tab", "tabbed for ukulele" */
+const FOR = /\b(?:ukulele|uke|mandolin)\s+(?:tabs?|chords|tuning|version)\b|\b(?:tabbed|arranged|written|chords|tab)\s+for\s+(?:the\s+)?(?:ukulele|uke|mandolin)\b/i;
 const PLAIN_TUNING = /^(?:[A-Ga-g][#b]?[\s-]*){4,8}$/;
 
 export function readPasted(input: string): Pasted {
@@ -22,9 +25,10 @@ export function readPasted(input: string): Pasted {
             const heading = !found.title && HEADING.exec(line.trim());
             if (heading) {
                 [found.title, found.artist] = [heading[1].trim(), heading[2].trim()];
+                found.instrument ||= byName(heading[0].slice(heading[1].length));
                 return;
             }
-            const field = /^\s*(title|song|artist|key|capo|tuning|source)\s*[:=]\s*(.+?)\s*$/i.exec(line);
+            const field = /^\s*(title|song|artist|key|capo|tuning|source|instrument|type)\s*[:=]\s*(.+?)\s*$/i.exec(line);
             if (field && readField(found, field[1].toLowerCase(), field[2])) {
                 return;
             }
@@ -34,6 +38,10 @@ export function readPasted(input: string): Pasted {
     // Spaces at the end of the empty lines don't count
     found.text = body.join("\n").replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
     readTitleLine(found);
+    // Ultimate Guitar has it in the address, and a tab in the names of its strings
+    const inAddress = /-(ukulele|mandolin)-(?:[a-z]+-)*\d+\/?$/.exec(found.source ?? "")?.[1];
+    found.instrument ||= inAddress || byStrings((found.tuning ?? "").split(" ")) || byStrings(tabStrings(found.text)) ||
+        byName(FOR.exec(found.text.split("\n", 40).join("\n"))?.[0] ?? "") || byName(/\((.*)\)/.exec(found.title)?.[1] ?? "");
     return found;
 }
 
@@ -57,6 +65,8 @@ function readField(found: Pasted, name: string, value: string): boolean {
         found.artist ||= value;
     } else if (name === "source" && /^https?:\/\/\S+$/.test(value)) {
         found.source ||= value;
+    } else if ((name === "instrument" || name === "type") && byName(value)) {
+        found.instrument ||= byName(value);
     } else if (name === "key" && isChord(value)) {
         found.key ||= value;
     } else if (name === "capo") {

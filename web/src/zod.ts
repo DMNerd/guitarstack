@@ -20,6 +20,8 @@ export const SettingSchema = z.object({
     germanNotes: z.boolean().default(false),
     /** Chord charts the other way round. */
     leftHanded: z.boolean().default(false),
+    /** What the chord charts are for, when neither the song nor its reader says otherwise. */
+    chartInstrument: z.enum(["guitar", "ukulele", "mandolin"]).default("guitar"),
     preferredInstrument: z.enum(["none", "bass", "guitar"]).default("none"),
 });
 export type Setting = z.infer<typeof SettingSchema>;

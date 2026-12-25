@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import { INSTRUMENTS, isInstrument } from "../../../shared/instruments.ts";
 import { songParts } from "../../../shared/parts.ts";
 import { pastedToChordPro, readPasted } from "../../../shared/paste.ts";
 import { api, message, songURL } from "../api.ts";
@@ -94,6 +95,7 @@ async function save() {
                     <template v-else-if="parts.chords && parts.tab">Has chords and a tab. You can switch between them on the song's page.</template>
                     <template v-else-if="parts.tab">This is a tab. You can play it once it is saved.</template>
                     <template v-else>This is a chord sheet.</template>
+                    <template v-if="isInstrument(read.instrument) && read.instrument !== 'guitar'"> It is for {{ INSTRUMENTS[read.instrument].name.toLowerCase() }}.</template>
                     <template v-if="parts.tab"> A text tab doesn't say how long notes last, so the timing is worked out from the spacing.</template>
                 </p>
                 <p v-if="error" role="alert">{{ error }}</p>

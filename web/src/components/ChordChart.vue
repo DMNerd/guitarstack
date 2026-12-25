@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
+import { type InstrumentName, stringNames } from "../../../shared/instruments.ts";
 import { inWords } from "../../../shared/shapes.ts";
 import { getSetting } from "../app.ts";
 
 // One chord: its name, where the fingers go, and the other ways to play it. In a row of charts, a tap on the
 // chart shows the next way, so that the row stays low and the song in sight.
-const props = defineProps<{ chord: string; name: string; url: string; chart: boolean; defines: Record<string, string>; picked?: string; inRow?: boolean }>();
+const props = defineProps<{ chord: string; name: string; url: string; chart: boolean; defines: Record<string, string>; instrument: InstrumentName; picked?: string; inRow?: boolean }>();
 const emit = defineEmits<{ pick: [shape: string] }>();
 
 const charts = shallowRef<typeof import("../charts.ts")>();
 const failed = ref(false);
-const found = computed(() => props.chart && charts.value ? charts.value.findShapes(props.chord, props.defines) : undefined);
+const found = computed(() => props.chart && charts.value ? charts.value.findShapes(props.chord, props.defines, props.instrument) : undefined);
 const count = computed(() => found.value?.shapes.length ?? 0);
 const at = computed(() => Math.max(0, found.value?.shapes.findIndex((s) => inWords(s) === props.picked) ?? 0));
 const shape = computed(() => found.value?.shapes[at.value]);
-const says = computed(() => shape.value ? `${props.name}, from the lowest string: ${inWords(shape.value)}` : `Loading ${props.name}`);
+const says = computed(() =>
+    shape.value ? `${props.name}, from the ${props.instrument === "guitar" ? "lowest" : stringNames(props.instrument)[0]} string: ${inWords(shape.value)}` : `Loading ${props.name}`
+);
 const board = ref<HTMLElement>();
 const { leftHanded } = getSetting();
 

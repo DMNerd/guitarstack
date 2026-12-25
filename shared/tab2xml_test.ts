@@ -44,6 +44,21 @@ Deno.test("reads bass tabs and two-digit frets", () => {
     assert.deepEqual(notes.map((n) => n.fret), [0, 10, 12, 0]);
 });
 
+Deno.test("mandolin, ukulele and banjo tabs sound as high as they should", () => {
+    const tab = (strings: string) => strings.split("").map((s) => `${s}|--0--2--3--5--|`).join("\n");
+    const of = (strings: string, info = {}) => {
+        const { staff, out } = play(tab(strings), info);
+        return [[...staff.tuning], /<part-name>(.*?)</.exec(out.xml)![1]];
+    };
+    assert.deepEqual(of("EADG"), [[76, 69, 62, 55], "Mandolin"]);
+    assert.deepEqual(of("AECG"), [[69, 64, 60, 67], "Ukulele"]);
+    assert.deepEqual(of("DBGDg"), [[62, 59, 55, 50, 67], "Banjo"]);
+    assert.deepEqual(of("GDAE"), [[43, 38, 33, 28], "Bass"]);
+    // Without names on the strings, the song has to say it. A lower string is still a mandolin
+    assert.deepEqual(of("    ", { instrument: "mandolin" }), [[76, 69, 62, 55], "Mandolin"]);
+    assert.deepEqual(of("DADG", { instrument: "mandolin" }), [[74, 69, 62, 55], "Mandolin"]);
+});
+
 Deno.test("uses the given tuning", () => {
     assert.equal(play(guitar, { tuning: "D A D G B E (Drop D)" }).staff.tuning.at(-1), 38);
 });
