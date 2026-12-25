@@ -23,7 +23,7 @@ const PATIENCE = 4000;
 
 async function readCopy(): Promise<Copy | undefined> {
     try {
-        return canKeep ? await (await (await caches.open(CACHE)).match(FILE))?.json() : undefined;
+        return canKeep ? await (await caches.match(FILE, { cacheName: CACHE }))?.json() : undefined;
     } catch {
         return undefined;
     }
@@ -39,9 +39,13 @@ async function keep(): Promise<void> {
     try {
         const turn = loggedOut, old = await readCopy();
         const { stamp, songs, sheets = old?.sheets } = await api<Partial<Copy>>(`/library/copy?${new URLSearchParams({ have: old?.stamp ?? "" })}`);
-        const cache = await caches.open(CACHE);
         if (turn === loggedOut && sheets) {
-            await cache.put(FILE, Response.json({ stamp, songs, sheets }));
+            await (await caches.open(CACHE)).put(FILE, Response.json({ stamp, songs, sheets }));
+        }
+        // Someone may have logged out while it was written
+        if (turn !== loggedOut) {
+            await caches.delete(CACHE);
+            return;
         }
         // Asks the browser not to clear it when space runs low. Firefox would bother the user with a question.
         if (!old && !isFirefox()) {

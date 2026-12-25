@@ -29,6 +29,8 @@ test.describe("without internet", () => {
         await page.goto("/songs");
         await expect(songRow(page)).toBeVisible();
         await kept(page);
+        // No copy of this page may arrive after the reload below
+        await page.waitForLoadState("networkidle");
         // The first page was opened before the service worker took over
         // Also waits for the copy that the reload makes, so that a test can change songs after it
         const copied = page.waitForResponse("**/api/library/copy*");
@@ -107,7 +109,6 @@ test.describe("without internet", () => {
         await page.route("**/api/auth/sign-out", async (route) => {
             pressed();
             await copy;
-            await page.waitForFunction(() => caches.has("guitarstack-songs"));
             await route.continue();
         });
         page.on("response", (r) => r.url().includes("/api/library/copy") && copied());
