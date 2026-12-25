@@ -36,6 +36,7 @@ import { copiedText, widthIn } from "../copied.ts";
 
 const route = useRoute(), router = useRouter();
 const id = route.params.id ? String(route.params.id) : "", url = `/song/${encodeURIComponent(id)}`;
+const backTo = { path: id ? songURL(id) : "/songs", query: route.query };
 const german = getSetting().germanNotes;
 
 const doc = shallowRef<SongDoc>(readDoc(""));
@@ -523,7 +524,7 @@ async function save() {
         if (id) {
             await api(url, { content });
             saved = content;
-            await router.push(songURL(id));
+            await router.push(backTo);
         } else {
             const made = await api<{ id?: string; tabId?: string }>("/songs", { content });
             saved = content;
@@ -562,7 +563,7 @@ onBeforeUnmount(() => removeEventListener("beforeunload", warn));
                 <div v-if="wide && !asText" class="names" role="group" aria-label="Insert where you write" @mousedown.prevent>
                     <button v-for="i in inserts" :key="i.what" type="button" class="btn btn-secondary" @click="insert(i.what)">{{ i.label }}</button>
                 </div>
-                <router-link class="btn btn-secondary cancel" :to="id ? songURL(id) : '/songs'">Cancel</router-link>
+                <router-link class="btn btn-secondary cancel" :to="backTo">Cancel</router-link>
                 <button class="btn btn-primary" type="button" :disabled="saving" @click="save">{{ saving ? "Saving" : "Save" }}</button>
                 <p v-if="error" role="alert">{{ error }}</p>
             </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { message, offline } from "../api.ts";
 import { generalError } from "../app.ts";
@@ -9,9 +9,11 @@ import { forget } from "../offline.ts";
 const route = useRoute(), router = useRouter();
 const loggedIn = ref<boolean | null>(null);
 const fixedHeader = ref(false);
-const places = [{ name: "Songs", to: "/songs" }, { name: "Find", to: "/find" }];
+const places = [{ name: "Songs", to: "/songs" }, { name: "Set lists", to: "/set-lists" }, { name: "Find", to: "/find" }];
 
-const isHere = (to: string) => route.path.startsWith(to) || (to === "/songs" && /^\/(?:tab\/|new-tab)/.test(route.path));
+/** A song that is played from a set list belongs there. */
+const here = computed(() => route.query.set ? "/set-lists" : /^\/(?:tab\/|new-tab)/.test(route.path) ? "/songs" : route.path);
+const isHere = (to: string) => here.value.startsWith(to);
 
 watch(route, () => fixedHeader.value = false);
 async function checkLogin() {
@@ -61,7 +63,8 @@ async function logOut() {
         </header>
         <div id="content" tabindex="-1">
             <router-view v-slot="{ Component }">
-                <component :is="Component" @setFixedHeader="fixedHeader = $event" />
+                <!-- One tab after another in a set list: each needs a player of its own -->
+                <component :is="Component" :key="route.name === 'tab' ? String(route.params.id) : undefined" @setFixedHeader="fixedHeader = $event" />
             </router-view>
         </div>
     </div>

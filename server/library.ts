@@ -8,6 +8,7 @@ import { youtubeID } from "../shared/youtube.ts";
 import { checkLogin } from "./auth.ts";
 import { kv } from "./db.ts";
 import { getSong, search } from "./find.ts";
+import { allSetLists, createSetList, deleteSetList, putInSetList, updateSetList } from "./set-lists.ts";
 import { checkSong, createSong, deleteSong, getSongFile, listSongs, pairUp, sameSong, updateSong } from "./songs.ts";
 import { createTab, getAllTabs, getConfigJSON, getTab, removeYoutube, updateTabFav, writeTabInfo } from "./tab.ts";
 import { type TabInfo, type Youtube, YoutubeSchema } from "./zod.ts";
@@ -83,6 +84,7 @@ async function library() {
  */
 async function copyFor(have?: string) {
     const [songs, info] = await Promise.all([library(), listSongs()]);
+    const setLists = await allSetLists(songs);
     const byId = new Map(info.map((s) => [s.id, s]));
     const withChords = await Promise.all(
         songs.filter((s) => s.songId).map(async ({ songId, tabId }) => {
@@ -92,7 +94,7 @@ async function copyFor(have?: string) {
     );
     const stamp = createHash("sha256").update(JSON.stringify(withChords.map((s) => [s.songId, s.tabId, s.youtube, s.changedAt]).sort())).digest("hex");
     if (stamp === have) {
-        return { songs, stamp };
+        return { songs, setLists, stamp };
     }
     const sheets: Record<string, { content: string; tabId?: string; youtube?: string }> = {};
     for (const { songId, tabId, youtube } of withChords) {
@@ -102,7 +104,7 @@ async function copyFor(have?: string) {
             sheets[songId!] = { content: file.content, tabId, youtube };
         }
     }
-    return { songs, stamp, sheets };
+    return { songs, setLists, stamp, sheets };
 }
 
 /** The video of a song: its own, or else the first one of its tab. */
@@ -182,7 +184,10 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
     });
 
     // Everything in one list: chords, tabs, and songs that have both
-    route("get", "/api/library", async () => ({ songs: await library() }));
+    route("get", "/api/library", async () => {
+        const songs = await library();
+        return { songs, setLists: await allSetLists(songs) };
+    });
     route("get", "/api/library/copy", (c) => copyFor(c.req.query("have")));
     route("post", "/api/library/fav", async (c) => {
         const { songId, tabId, fav } = await c.req.json();
@@ -194,6 +199,23 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
         if (tabId) {
             await updateTabFav(await getTab(String(tabId)), { fav: Boolean(fav) });
         }
+        return {};
+    });
+
+    route("post", "/api/set-lists", async (c) => {
+        const { name, songs } = await c.req.json();
+        return await createSetList(name, songs);
+    });
+    route("post", "/api/set-lists/:id", async (c) => {
+        const sent = await c.req.json();
+        return await inTurn(() => updateSetList(c.req.param("id")!, sent));
+    });
+    route("post", "/api/set-lists/:id/song", async (c) => {
+        const { song, inside } = await c.req.json();
+        return await inTurn(() => putInSetList(c.req.param("id")!, song, Boolean(inside)));
+    });
+    route("delete", "/api/set-lists/:id", async (c) => {
+        await inTurn(() => deleteSetList(c.req.param("id")!));
         return {};
     });
 

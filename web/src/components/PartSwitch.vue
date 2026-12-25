@@ -1,14 +1,18 @@
 <script setup lang="ts">
+import { useRoute } from "vue-router";
 import { songURL } from "../api.ts";
 
 // Moves between the chords and the tab of one song. Back leaves the song, however often you switched.
 defineProps<{ songId?: string; tabId?: string; now: "chords" | "tab"; onlyWords?: boolean }>();
+const route = useRoute();
+/** The set list it is played from stays. */
+const to = (path: string) => ({ path, query: route.query.set ? { set: route.query.set } : {} });
 </script>
 
 <template>
     <nav v-if="songId && tabId" class="part-switch" aria-label="Parts of this song">
-        <router-link :to="songURL(songId)" replace :aria-current="now === 'chords' ? 'page' : undefined">{{ onlyWords ? "Words" : "Chords" }}</router-link>
-        <router-link :to="`/tab/${tabId}`" replace :aria-current="now === 'tab' ? 'page' : undefined">Tab</router-link>
+        <router-link :to="to(songURL(songId))" replace :aria-current="now === 'chords' ? 'page' : undefined">{{ onlyWords ? "Words" : "Chords" }}</router-link>
+        <router-link :to="to(`/tab/${tabId}`)" replace :aria-current="now === 'tab' ? 'page' : undefined">Tab</router-link>
     </nav>
 </template>
 

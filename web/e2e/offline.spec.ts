@@ -72,6 +72,25 @@ test.describe("without internet", () => {
         await expect(page).toHaveURL("/songs");
     });
 
+    test("a set list plays, without the tabs", async ({ page, context }) => {
+        const { id: setId } = await (await page.request.post("/api/set-lists", { data: { name: "By the fire", songs: [{ tabId: "1" }, { songId: id }] } })).json();
+        const copied = page.waitForResponse("**/api/library/copy*");
+        await page.reload();
+        await (await copied).finished();
+        await page.waitForLoadState("networkidle");
+        await context.setOffline(true);
+        await page.goto(`/set-lists/${setId}`);
+        await expect(page.locator(".away")).toContainText("Tab, needs internet");
+        await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
+        await page.getByRole("link", { name: "Start playing" }).click();
+        await expect(page.getByText("water")).toBeVisible();
+        const nav = page.getByRole("navigation", { name: "Set list" });
+        await expect(nav).toContainText("2 of 2");
+        await expect(nav.getByRole("link", { name: /^Previous/ })).toHaveCount(0);
+        await context.setOffline(false);
+        await page.request.delete(`/api/set-lists/${setId}`);
+    });
+
     test("the offline state ends by itself, with the newest songs", async ({ page, context }) => {
         // Changed elsewhere, after this device made its copy
         await page.request.post(`/api/song/${encodeURIComponent(id)}`, { data: { content: `{title: ${TITLE}}\n\n[Am]Up on the [G]hill` } });

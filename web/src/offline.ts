@@ -1,5 +1,6 @@
 // Keeps a copy of the songs on this device, for when Guitarstack can't be reached. The app itself
 // is kept by ../service-worker.js. Browsers allow both only at https addresses and on localhost.
+import type { SetList } from "../../shared/set-lists.ts";
 import type { SongSettings } from "../../shared/song-settings.ts";
 import { api, type Entry, message, offline } from "./api.ts";
 import { isFirefox } from "./app.ts";
@@ -16,6 +17,8 @@ interface Copy {
     /** Changes with the songs, so that they are only sent again when something is new. */
     stamp: string;
     songs: Entry[];
+    /** Missing in copies from before 0.14.0. */
+    setLists?: SetList[];
     sheets: Record<string, Song>;
 }
 
@@ -41,9 +44,9 @@ async function keep(): Promise<void> {
     }
     try {
         const turn = loggedOut, old = await readCopy();
-        const { stamp, songs, sheets = old?.sheets } = await api<Partial<Copy>>(`/library/copy?${new URLSearchParams({ have: old?.stamp ?? "" })}`);
+        const { stamp, songs, setLists, sheets = old?.sheets } = await api<Partial<Copy>>(`/library/copy?${new URLSearchParams({ have: old?.stamp ?? "" })}`);
         if (turn === loggedOut && sheets) {
-            await (await caches.open(CACHE)).put(FILE, Response.json({ stamp, songs, sheets }));
+            await (await caches.open(CACHE)).put(FILE, Response.json({ stamp, songs, setLists, sheets }));
         }
         // Someone may have logged out while it was written
         if (turn !== loggedOut) {
@@ -87,12 +90,12 @@ async function ask<T>(path: string, fromCopy: (copy: Copy) => T): Promise<T> {
     }
 }
 
-export async function getLibrary(): Promise<Entry[]> {
-    const { songs } = await ask("/library", ({ songs }) => ({ songs }));
+export async function getLibrary(): Promise<{ songs: Entry[]; setLists: SetList[] }> {
+    const { songs, setLists = [] } = await ask<Pick<Copy, "songs" | "setLists">>("/library", (copy) => copy);
     if (!offline.value) {
         keep();
     }
-    return songs;
+    return { songs, setLists };
 }
 
 export const getSong = (id: string): Promise<Song> =>

@@ -5,20 +5,25 @@ import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from ".
 import { fretboardURL, readTuning, songChords } from "../../../shared/fretboard.ts";
 import { byStrings, type InstrumentName, instrumentOf, INSTRUMENTS, isInstrument, stringNames } from "../../../shared/instruments.ts";
 import { fitsShapes } from "../../../shared/shapes.ts";
+import type { SetList } from "../../../shared/set-lists.ts";
 import { FASTEST, SLOWEST } from "../../../shared/song-settings.ts";
 import { api, type Entry, message, neighbours, offline, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
 import ChordChart from "../components/ChordChart.vue";
 import ChordSheet from "../components/ChordSheet.vue";
 import PartSwitch from "../components/PartSwitch.vue";
+import SetListPicker from "../components/SetListPicker.vue";
+import SetNav from "../components/SetNav.vue";
 import SongVideo from "../components/SongVideo.vue";
 import { getLibrary, getSong } from "../offline.ts";
+import { canOpen, playedFrom, setSongURL } from "../set-list.ts";
 import { choose, forgetSettings, settingsOf, takeOver } from "../song-settings.ts";
 
 const route = useRoute(), router = useRouter();
 const { germanNotes: german, groupByArtist, chartInstrument } = getSetting();
 
 const songs = ref<Entry[] | null>(null);
+const setLists = ref<SetList[]>([]);
 const listError = ref("");
 const query = ref("");
 const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
@@ -254,6 +259,45 @@ function stop(stayAwake = false) {
     }
 }
 
+// ---- Set lists
+
+const from = computed(() => id.value ? playedFrom(setLists.value, songs.value ?? [], route.query.set, (s) => s.songId === id.value) : undefined);
+const showPicker = ref(false);
+const goTo = (song?: Entry) => song && router.replace(setSongURL(song, from.value!.list.id));
+
+/** Pedals that turn pages press the arrow keys. */
+function turnPage(e: KeyboardEvent) {
+    const inUse = (e.target as Element).closest?.("input, select, textarea, video, iframe, [popover], dialog");
+    if (from.value && !inUse && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Arrow(Left|Right)$/.test(e.key)) {
+        goTo(e.key === "ArrowLeft" ? from.value.previous : from.value.next);
+    }
+}
+
+let touch: { x: number; y: number } | undefined;
+
+/** Not from the edge, where phones go back, and not on a row that scrolls sideways itself. */
+function touchStart(e: TouchEvent) {
+    touch = undefined;
+    const { clientX: x, clientY: y } = e.touches[0];
+    if (!from.value || e.touches.length > 1 || x < 24 || x > innerWidth - 24 || (visualViewport?.scale ?? 1) > 1) {
+        return;
+    }
+    for (let el = e.target as Element | null; el && el !== e.currentTarget; el = el.parentElement) {
+        if (el.matches("input, select, dialog") || (el.scrollWidth > el.clientWidth && /auto|scroll/.test(getComputedStyle(el).overflowX))) {
+            return;
+        }
+    }
+    touch = { x, y };
+}
+
+function touchEnd(e: TouchEvent) {
+    const { clientX, clientY } = e.changedTouches[0], x = clientX - (touch?.x ?? clientX), y = clientY - (touch?.y ?? clientY);
+    touch = undefined;
+    if (Math.abs(x) > 80 && Math.abs(x) > 2 * Math.abs(y)) {
+        goTo(x > 0 ? from.value?.previous : from.value?.next);
+    }
+}
+
 // ---- Loading and removing
 
 function opened() {
@@ -272,7 +316,7 @@ function showSettings() {
 
 async function load() {
     try {
-        songs.value = await getLibrary();
+        ({ songs: songs.value, setLists: setLists.value } = await getLibrary());
         for (const { songId, settings } of songs.value) {
             songId && takeOver(songId, settings);
         }
@@ -286,6 +330,7 @@ async function load() {
 async function open() {
     stop();
     picked.value = undefined;
+    showPicker.value = false;
     content.value = songError.value = "";
     tabId.value = youtube.value = undefined;
     showVideo.value = false;
@@ -384,6 +429,7 @@ onMounted(() => {
     askNeighbours();
     document.addEventListener("visibilitychange", refresh);
     addEventListener("resize", measure);
+    addEventListener("keydown", turnPage);
     // Letters of another font are not as wide
     document.fonts.ready.then(measure);
 });
@@ -391,6 +437,7 @@ onBeforeUnmount(() => {
     grown?.disconnect();
     resized.disconnect();
     removeEventListener("resize", measure);
+    removeEventListener("keydown", turnPage);
     two.value && releaseWakeLock();
     document.removeEventListener("visibilitychange", refresh);
     stop();
@@ -411,7 +458,21 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-else class="split" :class="{ picked: id }">
-            <section class="list-side" aria-label="Your songs">
+            <section v-if="from" class="list-side" :aria-label="`Songs in ${from.list.name}`">
+                <h2 class="set-name">{{ from.list.name }}</h2>
+                <div class="songs">
+                    <ol class="rows">
+                        <li v-for="(s, i) in from.songs" :key="`${s.songId} ${s.tabId}`">
+                            <component :is="canOpen(s) ? 'router-link' : 'span'" class="row-link" :class="{ away: !canOpen(s) }" :to="canOpen(s) ? setSongURL(s, from.list.id) : undefined"
+                                :replace="canOpen(s) || undefined" :aria-current="i === from.at ? 'true' : undefined">
+                                <span class="quiet number">{{ i + 1 }}</span>
+                                <span class="what"><span class="title">{{ s.title }}</span><span class="quiet">{{ canOpen(s) ? s.artist : "Tab, needs internet" }}</span></span>
+                            </component>
+                        </li>
+                    </ol>
+                </div>
+            </section>
+            <section v-else class="list-side" aria-label="Your songs">
                 <h1 v-if="!id" class="visually-hidden">Songs</h1>
                 <div class="tools">
                     <div>
@@ -457,8 +518,9 @@ onBeforeUnmount(() => {
                 </div>
             </section>
 
-            <article v-if="id" ref="side" class="song-side">
-                <router-link class="all" to="/songs">All songs</router-link>
+            <article v-if="id" ref="side" class="song-side" @touchstart.passive="touchStart" @touchend.passive="touchEnd" @touchcancel.passive="touch = undefined">
+                <SetNav v-if="from" :from="from" />
+                <router-link v-else class="all" to="/songs">All songs</router-link>
                 <p v-if="songError" role="alert">{{ songError }}</p>
                 <p v-else-if="!content" role="status" class="quiet">Loading {{ current?.title ?? "the song" }}</p>
                 <template v-if="content">
@@ -523,14 +585,19 @@ onBeforeUnmount(() => {
                         <ChordChart :key="picked.chord" v-bind="picked" :defines="defines" :instrument="instrument" :picked="shapes[shapeKey(picked.chord)]" @pick="setShape(picked.chord, $event)" />
                     </div>
 
+                    <router-link v-if="from?.next" class="btn btn-secondary next" :to="setSongURL(from.next, from.list.id)" replace>Next: {{ from.next.title }}</router-link>
+                    <p v-else-if="from && from.at >= 0" class="next quiet">That was the last song in {{ from.list.name }}.</p>
+
                     <footer>
                         <span v-if="offline" class="quiet">Editing needs internet.</span>
                         <template v-else>
-                            <router-link :to="`${songURL(id)}/edit`">Edit</router-link>
+                            <router-link :to="{ path: `${songURL(id)}/edit`, query: route.query }">Edit</router-link>
+                            <button type="button" @click="showPicker = true">Add to a set list</button>
                             <button type="button" @click="remove">Delete</button>
                         </template>
                         <a v-if="/^https?:/.test(sheet.source)" :href="sheet.source" target="_blank" rel="noopener">Where it came from</a>
                     </footer>
+                    <SetListPicker v-if="showPicker" :song="{ songId: id, tabId }" :title="sheet.title || id" :lists="setLists" @changed="load" @close="showPicker = false" />
 
                     <div v-if="scrolling" class="scroll-bar" role="group" aria-label="Scrolling">
                         <span class="quiet">Speed</span>
@@ -634,6 +701,21 @@ onBeforeUnmount(() => {
     font-size: 1.12em;
     font-weight: 700;
     color: var(--chord);
+}
+
+.set-name {
+    margin-bottom: 12px;
+    font-size: 1.4rem;
+    overflow-wrap: anywhere;
+}
+
+.number {
+    min-width: 1.2em;
+    font-variant-numeric: tabular-nums;
+}
+
+.next {
+    margin-top: 40px;
 }
 
 .all {
@@ -824,6 +906,11 @@ footer {
         output {
             min-width: 36px;
         }
+    }
+
+    a.next {
+        width: 100%;
+        min-height: 56px;
     }
 
     .ways,
