@@ -55,21 +55,31 @@ async function library() {
  */
 async function copyFor(have?: string) {
     const [songs, info] = await Promise.all([library(), listSongs()]);
-    const changed = new Map(info.map((s) => [s.id, s.changedAt]));
-    const withChords = songs.filter((s) => s.songId);
-    const stamp = createHash("sha256").update(JSON.stringify(withChords.map((s) => [s.songId, s.tabId, changed.get(s.songId!)]).sort())).digest("hex");
+    const byId = new Map(info.map((s) => [s.id, s]));
+    const withChords = await Promise.all(
+        songs.filter((s) => s.songId).map(async ({ songId, tabId }) => {
+            const song = byId.get(songId!);
+            return { songId, tabId, youtube: await videoFor(song?.youtube, tabId), changedAt: song?.changedAt };
+        }),
+    );
+    const stamp = createHash("sha256").update(JSON.stringify(withChords.map((s) => [s.songId, s.tabId, s.youtube, s.changedAt]).sort())).digest("hex");
     if (stamp === have) {
         return { songs, stamp };
     }
-    const sheets: Record<string, { content: string; tabId?: string }> = {};
-    for (const { songId, tabId } of withChords) {
+    const sheets: Record<string, { content: string; tabId?: string; youtube?: string }> = {};
+    for (const { songId, tabId, youtube } of withChords) {
         // A song that is deleted right now is no reason to go without the others
         const file = await getSongFile(songId!).catch(() => null);
         if (file) {
-            sheets[songId!] = { content: file.content, tabId };
+            sheets[songId!] = { content: file.content, tabId, youtube };
         }
     }
     return { songs, stamp, sheets };
+}
+
+/** The video of a song: its own, or else the first one of its tab. */
+async function videoFor(own?: string, tabId?: string): Promise<string | undefined> {
+    return own || (tabId && (await getConfigJSON(tabId, true))?.youtube[0]?.videoID) || undefined;
 }
 
 /** The tab for a song. One that was uploaded beats one made from text. */
@@ -173,8 +183,7 @@ export function addLibraryRoutes(app: Hono, fail: Fail) {
         const found = await getSongFile(c.req.param("id")!);
         await kv.set(["song_opened", found.song.id], new Date().toISOString());
         const tabId = (await tabOf(found.song))?.id;
-        const youtube = parseChordPro(found.content).youtube || (tabId && (await getConfigJSON(tabId))?.youtube[0]?.videoID) || undefined;
-        return { ...found, tabId, youtube };
+        return { ...found, tabId, youtube: await videoFor(found.song.youtube, tabId) };
     });
     route("post", "/api/song/:id", async (c) => {
         const { content } = await c.req.json();

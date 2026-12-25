@@ -9,7 +9,7 @@ import SongEdit from "./pages/SongEdit.vue";
 import Register from "./pages/Register.vue";
 import Login from "./pages/Login.vue";
 import Settings from "./pages/Settings.vue";
-import { offline } from "./api.ts";
+import { api, offline } from "./api.ts";
 
 // These need alphaTab, which is large, so it loads only with them
 const Tab = () => import("./pages/Tab.vue");
@@ -93,11 +93,25 @@ router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} - Guitarstack` : "Guitarstack";
 });
 
-// The pages for tabs are not kept on the device
-router.onError((_, to) => {
-    if ((offline.value || !navigator.onLine) && to.path !== "/songs") {
+// The pages for tabs are not kept on the device, and an update of the server removes the older ones
+router.onError(async (_, to) => {
+    if (navigator.onLine) {
+        // Finds out whether the server is there, see api.ts
+        await api("/login-options", undefined, "GET", 4000).catch(() => {});
+    } else {
         offline.value = true;
-        router.replace("/songs");
+    }
+    if (offline.value) {
+        if (to.path !== "/songs") {
+            router.replace("/songs");
+        }
+        return;
+    }
+    // Loads the newest app at that address. Not twice in a row, so that a page that never loads can't go round in circles.
+    const last = Number(sessionStorage.getItem("loadedAfresh"));
+    if (Date.now() - last > 10_000) {
+        sessionStorage.setItem("loadedAfresh", String(Date.now()));
+        location.assign(to.fullPath);
     }
 });
 

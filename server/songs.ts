@@ -16,6 +16,7 @@ export interface SongInfo {
     artist: string;
     key: string;
     source: string;
+    youtube: string;
     changedAt: string;
 }
 
@@ -31,7 +32,7 @@ function fileOf(id: string): string {
 
 function toInfo(id: string, content: string, changed: Date | null): SongInfo {
     const sheet = parseChordPro(content);
-    return { id, title: sheet.title || id, artist: sheet.artist, key: songKey(sheet), source: sheet.source, changedAt: (changed ?? new Date(0)).toISOString() };
+    return { id, title: sheet.title || id, artist: sheet.artist, key: songKey(sheet), source: sheet.source, youtube: sheet.youtube, changedAt: (changed ?? new Date(0)).toISOString() };
 }
 
 // Parsed files by name, valid as long as the file has not changed

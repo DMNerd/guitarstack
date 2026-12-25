@@ -3,9 +3,8 @@ import { defineComponent } from "vue";
 import { notify } from "@kyvg/vue3-notification";
 import { baseURL } from "../app.js";
 import { supportedFormatList } from "../../../shared/common.ts";
+import { readScore } from "../util.ts";
 import FileDrop from "../components/FileDrop.vue";
-
-const alphaTab = await import("@coderline/alphatab");
 
 export default defineComponent({
     components: { FileDrop },
@@ -21,13 +20,7 @@ export default defineComponent({
 
             const uploadPromises = files.map(async (file) => {
                 try {
-                    // Try to parse the file with AlphaTab to ensure it's valid
-                    const data = await file.arrayBuffer();
-
-                    const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
-                        new Uint8Array(data),
-                        new alphaTab.Settings(),
-                    );
+                    const score = await readScore(file);
 
                     // Upload to /api/new-tab
                     const formData = new FormData();
@@ -50,7 +43,7 @@ export default defineComponent({
                     notify({ text: `Uploaded: ${score.artist} - ${score.title}`, type: "success" });
                     return respData.id;
                 } catch (err) {
-                    notify({ text: `Error with ${file.name}: ${err.message}`, type: "error" });
+                    notify({ text: `${file.name}: ${err.message}`, type: "error" });
                     return null;
                 }
             });

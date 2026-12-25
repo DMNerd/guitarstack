@@ -271,7 +271,7 @@ export async function main() {
 
             let config = await getConfigJSON(id);
             if (!config) {
-                throw new Error("Config.json not found");
+                throw new Error("Tab not found");
             }
 
             if (!config.tab.public) {
