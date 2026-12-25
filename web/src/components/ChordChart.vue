@@ -1,10 +1,3 @@
-<script lang="ts">
-import { reactive } from "vue";
-
-/** The shape picked for each chord, on this device. All charts of a chord show the same one. */
-const chosen = reactive<Record<string, string>>(JSON.parse(localStorage.getItem("chord-shapes") ?? "{}"));
-</script>
-
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { inWords } from "../../../shared/shapes.ts";
@@ -12,22 +5,20 @@ import { getSetting } from "../app.ts";
 
 // One chord: its name, where the fingers go, and the other ways to play it. In a row of charts, a tap on the
 // chart shows the next way, so that the row stays low and the song in sight.
-const props = defineProps<{ chord: string; name: string; url: string; chart: boolean; defines: Record<string, string>; inRow?: boolean }>();
+const props = defineProps<{ chord: string; name: string; url: string; chart: boolean; defines: Record<string, string>; picked?: string; inRow?: boolean }>();
+const emit = defineEmits<{ pick: [shape: string] }>();
 
 const charts = shallowRef<typeof import("../charts.ts")>();
 const failed = ref(false);
 const found = computed(() => props.chart && charts.value ? charts.value.findShapes(props.chord, props.defines) : undefined);
 const count = computed(() => found.value?.shapes.length ?? 0);
-const at = computed(() => Math.max(0, found.value?.shapes.findIndex((s) => inWords(s) === chosen[props.chord]) ?? 0));
+const at = computed(() => Math.max(0, found.value?.shapes.findIndex((s) => inWords(s) === props.picked) ?? 0));
 const shape = computed(() => found.value?.shapes[at.value]);
 const says = computed(() => shape.value ? `${props.name}, from the lowest string: ${inWords(shape.value)}` : `Loading ${props.name}`);
 const board = ref<HTMLElement>();
 const { leftHanded } = getSetting();
 
-function turn(by: number) {
-    chosen[props.chord] = inWords(found.value!.shapes[(at.value + by + count.value) % count.value]);
-    localStorage.setItem("chord-shapes", JSON.stringify(chosen));
-}
+const turn = (by: number) => emit("pick", inWords(found.value!.shapes[(at.value + by + count.value) % count.value]));
 
 watch([board, shape], () => board.value && shape.value && charts.value!.draw(board.value, shape.value, leftHanded), { flush: "post" });
 onMounted(async () => {

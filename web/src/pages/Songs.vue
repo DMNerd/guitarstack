@@ -107,6 +107,13 @@ const cards = computed(() => songChords(sheet.value, steps.value).map(card).filt
 const showChords = ref(localStorage.getItem("song-chords") === "1");
 watch(showChords, (v) => localStorage.setItem("song-chords", v ? "1" : "0"));
 
+/** The shape picked for a chord, kept for each song on this device. */
+const shapes = ref<Record<string, string>>({});
+function setShape(chord: string, shape: string) {
+    shapes.value[chord] = shape;
+    localStorage.setItem(`song-shapes:${id.value}`, JSON.stringify(shapes.value));
+}
+
 const picked = ref<ReturnType<typeof card>>();
 const bubble = ref<HTMLElement>();
 async function pick(chord: string, at: Element) {
@@ -210,6 +217,7 @@ async function open() {
         return;
     }
     steps.value = within(Number(localStorage.getItem(`song-key:${wanted}`)) || 0);
+    shapes.value = JSON.parse(localStorage.getItem(`song-shapes:${wanted}`) ?? "{}");
     speed.value = read(`song-speed:${wanted}`, read("song-speed", 4));
     try {
         const answer = await getSong(wanted);
@@ -409,14 +417,14 @@ onBeforeUnmount(() => {
                         <summary>Chords in this song</summary>
                         <ul v-if="showChords">
                             <li v-for="c in cards" :key="c.chord">
-                                <ChordChart v-bind="c" :defines="sheet.defines" in-row />
+                                <ChordChart v-bind="c" :defines="sheet.defines" :picked="shapes[c.chord]" in-row @pick="setShape(c.chord, $event)" />
                             </li>
                         </ul>
                     </details>
 
                     <ChordSheet :content="content" :steps="steps" :german="german" :tappable="cards.length > 0" :style="{ fontSize: `${size}px` }" @pick="pick" />
                     <div v-if="picked" ref="bubble" class="bubble" popover role="dialog" :aria-label="`Chord ${picked.name}`">
-                        <ChordChart :key="picked.chord" v-bind="picked" :defines="sheet.defines" />
+                        <ChordChart :key="picked.chord" v-bind="picked" :defines="sheet.defines" :picked="shapes[picked.chord]" @pick="setShape(picked.chord, $event)" />
                     </div>
 
                     <footer>

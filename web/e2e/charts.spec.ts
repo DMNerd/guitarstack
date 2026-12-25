@@ -39,6 +39,13 @@ test.describe("chord charts", () => {
         await expect(page.locator(".chord-list").getByRole("button", { name: second })).toBeVisible();
         await page.locator(".chord-list").getByRole("button", { name: second }).click();
         await expect(page.locator(".chord-list").getByText(/^3 of \d+ ›$/)).toBeVisible();
+        // Another song has its own
+        const first = id;
+        await open(page, "\n[C]Up the hill");
+        await expect(page.locator(".chord-list").getByText(/^1 of \d+ ›$/)).toBeVisible();
+        await page.goto(`/songs/${encodeURIComponent(first)}`);
+        await expect(page.locator(".chord-list").getByText(/^3 of \d+ ›$/)).toBeVisible();
+        await page.request.delete(`/api/song/${encodeURIComponent(first)}`);
 
         await page.getByRole("button", { name: "Key up" }).click();
         await page.getByRole("button", { name: "Key up" }).click();
