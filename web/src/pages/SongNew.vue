@@ -39,6 +39,8 @@ watch(read, (now, before) => {
 const song = computed(() => ({ ...read.value, title: title.value.trim(), artist: artist.value.trim() }));
 const chordPro = computed(() => pastedToChordPro(song.value));
 const parts = computed(() => songParts(chordPro.value));
+/** The words and the tab go separate ways. */
+const split = computed(() => parts.value.chords && parts.value.text !== chordPro.value);
 
 /** Songs from Word and the like: puts the chords where they stood. */
 function paste(event: ClipboardEvent) {
@@ -59,7 +61,8 @@ async function save() {
     try {
         const { id, tabId } = await api<{ id?: string; tabId?: string }>("/songs", { content: chordPro.value });
         sessionStorage.removeItem("draft");
-        await router.push(id ? songURL(id) : `/tab/${tabId}`);
+        // A page made for its tab opens there
+        await router.push(id && !(split.value && tabId) ? songURL(id) : `/tab/${tabId}`);
     } catch (e) {
         error.value = message(e);
     }
@@ -87,7 +90,8 @@ async function save() {
                     <input id="artist" v-model="artist" class="form-control" autocomplete="off">
                 </div>
                 <p v-if="read.text" role="status" class="found">
-                    <template v-if="parts.chords && parts.tab">Has chords and a tab. You can switch between them on the song's page.</template>
+                    <template v-if="split">Has a tab, and the words of the song. Each is saved on its own, and you can switch between them.</template>
+                    <template v-else-if="parts.chords && parts.tab">Has chords and a tab. You can switch between them on the song's page.</template>
                     <template v-else-if="parts.tab">This is a tab. You can play it once it is saved.</template>
                     <template v-else>This is a chord sheet.</template>
                     <template v-if="parts.tab"> A text tab doesn't say how long notes last, so the timing is worked out from the spacing.</template>
@@ -98,7 +102,7 @@ async function save() {
 
             <section aria-label="Preview" class="preview">
                 <p v-if="!read.text" class="quiet">The song shows up here once you paste it.</p>
-                <ChordSheet v-else :content="chordPro" :german="german" />
+                <ChordSheet v-else :content="parts.chords ? parts.text : chordPro" :german="german" />
             </section>
         </form>
     </main>

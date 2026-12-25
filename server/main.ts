@@ -282,7 +282,7 @@ export async function main() {
 
             const loggedIn = await isLoggedIn(c);
             const filePath = loggedIn ? getTabFullFilePath(config.tab) : "";
-            const songId = loggedIn ? sameSong(config.tab, await listSongs())?.id : undefined;
+            const song = loggedIn ? sameSong(config.tab, await listSongs()) : undefined, songId = song?.id;
 
             // Record the last time this tab was opened so the home page can show
             // a "recent tabs" list.
@@ -296,6 +296,7 @@ export async function main() {
                 audioList: config.audio,
                 filePath,
                 songId,
+                onlyWords: Boolean(song && !song.key),
             });
         } catch (e) {
             return generalError(c, e);

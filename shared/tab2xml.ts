@@ -63,9 +63,17 @@ function systems(text) {
     return out;
 }
 
+/** Whether all strings in a text belong to tabs with this many, which are the ones that get converted. */
+export function allConverted(text: string, strings: number): boolean {
+    const found = systems(text).reduce((n, s) => n + (s.lines.length === strings ? strings : 0), 0);
+    return found === text.split("\n").filter((l) => staffLine(l)).length;
+}
+
 function measures(sys) {
     const n = sys.lines.length, w = Math.max(...sys.lines.map((l) => l.body.length));
-    const rows = sys.lines.map((l) => l.body.padEnd(w, "-")), bars = [];
+    // "1st verse" written between the strings is no first fret
+    const words = (s) => s.replace(/\d+(?:st|nd|rd|th)(?![a-z])|[a-wyz]{3,}/gi, (t) => "-".repeat(t.length));
+    const rows = sys.lines.map((l) => words(l.body).padEnd(w, "-")), bars = [];
     for (let c = 0; c < w; c++) if (rows.filter((r) => r[c] === "|").length >= Math.ceil(n * 0.6)) bars.push(c);
     const cuts = [-1, ...bars, w], res = [];
     for (let i = 0; i + 1 < cuts.length; i++) {
