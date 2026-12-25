@@ -19,7 +19,9 @@
         "@fontsource/barlow": "5.2.8",
         "@fontsource/barlow-semi-condensed": "5.2.7",
         "@fontsource/dm-mono": "5.2.7",
-        "@dmnerd/microtonal": "0.7.0"
+        "@dmnerd/microtonal": "0.7.0",
+        "@tombatossals/chords-db": "0.5.1",
+        "svguitar": "2.11.1"
     },
     "devDependencies": {
         "@coderline/alphatab-vite": "1.8.4",

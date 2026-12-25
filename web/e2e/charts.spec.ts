@@ -1,0 +1,74 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures.ts";
+import { login, waitForDemoTab } from "./helpers.ts";
+
+test.describe("chord charts", () => {
+    test.beforeEach(async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await page.route("**/api/find/options", (route) => route.fulfill({ json: { ok: true, freetar: null, tuningVisualizer: null } }));
+    });
+
+    let id = "";
+    async function open(page: Page, song: string) {
+        const res = await page.request.post("/api/songs", { data: { content: `{title: Charted}\n{artist: Nobody}\n${song}` } });
+        id = (await res.json()).id;
+        await page.goto(`/songs/${encodeURIComponent(id)}`);
+        await expect(page.locator(".sheet")).toBeVisible();
+    }
+    test.afterEach(async ({ page }) => {
+        await page.request.delete(`/api/song/${encodeURIComponent(id)}`);
+    });
+
+    const bubble = (page: Page) => page.locator(".bubble");
+
+    test("a tap on a chord shows where the fingers go, in the key that is picked", async ({ page }) => {
+        await open(page, "\n[C]Down by the [G]water");
+        await page.locator(".sheet .chord", { hasText: "C" }).click();
+        await expect(bubble(page).getByRole("img")).toHaveAttribute("aria-label", "C, from the lowest string: x 3 2 0 1 0");
+        await expect(bubble(page).locator("svg")).toBeVisible();
+        await bubble(page).getByRole("button", { name: "Next shape for C" }).click();
+        await expect(bubble(page).getByText(/^2 of \d+$/)).toBeVisible();
+        await expect(bubble(page).getByRole("img")).not.toHaveAttribute("aria-label", "C, from the lowest string: x 3 2 0 1 0");
+        await page.keyboard.press("Escape");
+        await expect(bubble(page)).toBeHidden();
+
+        await page.getByRole("button", { name: "Key up" }).click();
+        await page.getByRole("button", { name: "Key up" }).click();
+        await page.locator(".sheet .chord", { hasText: "D" }).click();
+        await expect(bubble(page).getByRole("img")).toHaveAttribute("aria-label", "D, from the lowest string: x x 0 2 3 2");
+    });
+
+    test("the list of chords stays open for the next song, with the song's own shapes", async ({ page }) => {
+        await open(page, "{define: G frets 3 2 0 0 3 3}\n\n[G]Down by the [C/G]water [C13sus4]la");
+        const list = page.locator(".chord-list");
+        await expect(list.getByRole("img")).toHaveCount(0);
+        await page.getByText("Chords in this song").click();
+        await expect(list.locator("svg")).toHaveCount(2);
+        await expect(list.getByRole("img").first()).toHaveAttribute("aria-label", "G, from the lowest string: 3 2 0 0 3 3");
+        await expect(list.getByText("No chart for this chord.")).toBeVisible();
+        await page.reload();
+        await expect(list.locator("svg")).toHaveCount(2);
+    });
+
+    test("another tuning has no charts, because they would be wrong", async ({ page }) => {
+        await open(page, "{comment: Tuning: D A D G A D}\n\n[C]Down by the [G]water");
+        await page.locator(".sheet .chord", { hasText: "C" }).click();
+        await expect(bubble(page)).toHaveCount(0);
+        await expect(page.getByText("Chords in this song")).toHaveCount(0);
+    });
+
+    test("left-handed charts are the other way round", async ({ page }) => {
+        const first = async () => {
+            await page.locator(".sheet .chord", { hasText: "C" }).click();
+            await expect(bubble(page).locator("svg")).toBeVisible();
+            return await bubble(page).locator("svg").innerHTML();
+        };
+        await open(page, "\n[C]Down by the water");
+        const right = await first();
+        await page.goto("/settings");
+        await page.getByLabel("Left-handed chord charts").check();
+        await page.goto(`/songs/${encodeURIComponent(id)}`);
+        expect(await first()).not.toBe(right);
+    });
+});

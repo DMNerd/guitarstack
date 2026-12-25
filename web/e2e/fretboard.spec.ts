@@ -65,7 +65,9 @@ test.describe("links to Tuning Visualizer", () => {
         await options;
         await expect(page.locator("#song-key")).toBeVisible();
         await expect(showLink(page)).toHaveCount(0);
-        await expect(page.getByText("Chords in this song")).toHaveCount(0);
+        await page.getByText("Chords in this song").click();
+        await expect(page.locator(".chord-list li")).toHaveCount(2);
+        await expect(page.locator(".chord-list a")).toHaveCount(0);
     });
 
     test("a tab links the strings of the selected track, but not for drums", async ({ page, request }) => {

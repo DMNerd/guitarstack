@@ -26,6 +26,12 @@ export function isChordLine(line: string): boolean {
     return items.some(isChord) && items.every((t) => isChord(t) || isSign(t));
 }
 
+/** Root, quality and bass of a chord, or null when it is not one. */
+export function splitChord(chord: string): { root: string; quality: string; bass: string } | null {
+    const m = CHORD.exec(chord);
+    return m && { root: m[1], quality: m[2], bass: m[3] ?? "" };
+}
+
 /** Applies a change to the root and the bass of a chord. Anything that is not a chord stays as it is. */
 function mapNotes(chord: string, change: (note: string) => string): string {
     const m = CHORD.exec(chord);
@@ -302,6 +308,8 @@ export interface Sheet {
     source: string;
     /** The id of the video that goes with the song. */
     youtube: string;
+    /** Finger positions that the song brings along, by chord. */
+    defines: Record<string, string>;
     sections: Section[];
 }
 
@@ -361,7 +369,7 @@ export function toWords(line: string): Word[] {
 }
 
 export function parseChordPro(content: string): Sheet {
-    const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, tuning: "", source: "", youtube: "", sections: [] };
+    const sheet: Sheet = { title: "", artist: "", key: "", capo: 0, tuning: "", source: "", youtube: "", defines: {}, sections: [] };
     let section: Section | null = null, inTab = false;
     const repeats: { line: SheetLine & { kind: "chorus" }; after: number }[] = [];
     const add = (line: SheetLine) => {
@@ -382,6 +390,9 @@ export function parseChordPro(content: string): Sheet {
                 sheet.capo = parseInt(value) || 0;
             } else if (name === "x_youtube") {
                 sheet.youtube ||= youtubeID(value);
+            } else if (name === "define" || name === "chord") {
+                const [chord, ...shape] = value.split(/\s+/);
+                sheet.defines[chord] = shape.join(" ");
             } else if (name === "comment") {
                 sheet.tuning ||= /^Tuning:\s*(.+)$/i.exec(value)?.[1] ?? "";
                 add({ kind: "comment", text: value });
@@ -431,6 +442,7 @@ export function parseChordPro(content: string): Sheet {
     if (/^H/.test(sheet.key) || parts.some((p) => /^H/.test(p.chord) && isChord(p.chord))) {
         sheet.key = fromGerman(sheet.key);
         parts.forEach((p) => p.chord = fromGerman(p.chord));
+        sheet.defines = Object.fromEntries(Object.entries(sheet.defines).map(([chord, shape]) => [fromGerman(chord), shape]));
     }
     return sheet;
 }

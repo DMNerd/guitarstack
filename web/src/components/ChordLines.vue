@@ -31,7 +31,7 @@ const rows = computed(() => {
         <p v-else-if="line.kind === 'chorus'" class="comment">{{ line.text }}</p>
         <p v-else class="line" :class="{ chords: line.chords }">
             <span v-for="(word, k) in line.words" :key="k"
-                class="word"><span v-for="(part, l) in word" :key="l" class="part"><span v-if="line.chords" class="chord" :class="{ note: part.note }">{{ part.chord ? show(part.chord) + " " : part.note ? part.note + " " : "" }}</span><span>{{ part.text }}</span></span></span>
+                class="word"><span v-for="(part, l) in word" :key="l" class="part"><span v-if="line.chords" class="chord" :class="{ note: part.note }" :data-chord="part.chord || undefined">{{ part.chord ? show(part.chord) + " " : part.note ? part.note + " " : "" }}</span><span>{{ part.text }}</span></span></span>
         </p>
     </template>
 </template>

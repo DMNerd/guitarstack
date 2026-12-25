@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
+import { isChord, keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
 import ChordLines from "./ChordLines.vue";
 
-const props = withDefaults(defineProps<{ content: string; steps?: number; german?: boolean }>(), { steps: 0, german: false });
+const props = withDefaults(defineProps<{ content: string; steps?: number; german?: boolean; tappable?: boolean }>(), { steps: 0, german: false });
+const emit = defineEmits<{ pick: [chord: string, at: Element] }>();
 
 const sheet = computed(() => parseChordPro(props.content));
 const interval = computed(() => keyInterval(songKey(sheet.value), props.steps));
@@ -12,10 +13,19 @@ function show(chord: string) {
     const moved = transposeChord(chord, interval.value);
     return props.german ? toGerman(moved) : moved;
 }
+/** A tap on a chord. The same chords are in the list above the song, which works with a keyboard. */
+function tap(e: MouseEvent) {
+    const at = props.tappable && (e.target as Element).closest("[data-chord]");
+    const chord = at && (at as HTMLElement).dataset.chord!.replace(/^\((.*)\)$/, "$1");
+    // Marking text to copy it is not a tap
+    if (chord && isChord(chord) && !getSelection()?.toString()) {
+        emit("pick", transposeChord(chord, interval.value), at);
+    }
+}
 </script>
 
 <template>
-    <div class="sheet">
+    <div class="sheet" :class="{ tappable }" @click="tap">
         <section v-for="(section, i) in sheet.sections" :key="i" :class="{ chorus: section.type === 'chorus' }">
             <h2 v-if="section.name">{{ section.name }}</h2>
             <ChordLines :lines="section.lines" :show="show" />
@@ -28,6 +38,24 @@ function show(chord: string) {
     display: flex;
     flex-direction: column;
     gap: 1.5em;
+}
+
+.tappable :deep([data-chord]) {
+    position: relative;
+    cursor: pointer;
+
+    // Room for a thumb
+    &::after {
+        content: "";
+        position: absolute;
+        inset: -8px -4px;
+    }
+
+    @media (hover: hover) {
+        &:hover {
+            text-decoration: underline;
+        }
+    }
 }
 
 h2 {

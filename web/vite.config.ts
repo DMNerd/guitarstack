@@ -34,6 +34,8 @@ const offlineFiles = (): Plugin => ({
             chunk.imports.forEach(add);
         };
         Object.values(bundle).filter((c) => c.type === "chunk" && c.isEntry).forEach((c) => add(c.fileName));
+        // The chord charts load only when they are opened, and they should do that without internet too
+        Object.values(bundle).filter((c) => c.type === "chunk" && c.facadeModuleId?.endsWith("/charts.ts")).forEach((c) => add(c.fileName));
         // Every browser that can do this reads woff2, and no text here is Vietnamese
         const list = [...files].filter((f) => !f.endsWith(".woff") && !f.includes("-vietnamese-")).sort().map((f) => "/" + f);
         // @ts-ignore

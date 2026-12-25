@@ -57,6 +57,9 @@ test.describe("without internet", () => {
         await expect(page.getByText("water")).toBeVisible();
         await page.getByRole("button", { name: "Key up" }).click();
         await expect(page.getByRole("combobox", { name: "Key" })).toHaveValue("1");
+        await page.locator(".sheet .chord").first().click();
+        await expect(page.locator(".bubble svg")).toBeVisible();
+        await page.keyboard.press("Escape");
         await expect(page.getByText("Editing needs internet.")).toBeVisible();
         await expect(page.getByRole("button", { name: "Add a video" })).toHaveCount(0);
 
