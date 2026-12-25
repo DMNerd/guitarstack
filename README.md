@@ -15,6 +15,7 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
   ukulele and mandolin, also left-handed, and without internet.
 - **Both in one song**: paste a song and Guitarstack finds its chords and its tab by itself. Chords and tabs you save separately pair up by title and artist, and one switch moves between them.
 - **YouTube**: add a video to a song. Start it and the chords scroll along, and the tab follows it once you set where the first bar starts.
+- **Set lists**: put songs in the order you play them. Go to the next one with a swipe, a button, or a pedal that presses the arrow keys. They work without internet too.
 - **Without internet**: chord sheets open on your phone or computer with no connection. The songs are saved when you open the list and removed when you log out. Guitarstack needs an https address for
   this. On an iPhone or iPad, add it to the Home Screen, then open it from there once and log in.
 

@@ -21,8 +21,11 @@ import { isLoggedIn } from "../auth-client.js";
 import { getKeySignature } from "../util.ts";
 import { countIn } from "../count-in.ts";
 import { neighbours } from "../api.ts";
+import { getLibrary } from "../offline.ts";
+import { playedFrom } from "../set-list.ts";
 import { fretboardURL, trackFretboard } from "../../../shared/fretboard.ts";
 import { setupSelection } from "../selection.ts";
+import SetNav from "../components/SetNav.vue";
 import PartSwitch from "../components/PartSwitch.vue";
 import { loadYouTube } from "../youtube-player.ts";
 
@@ -50,7 +53,7 @@ export default defineComponent({
 
     youtubePlayer: null,
 
-    components: { PartSwitch, FontAwesomeIcon, BDropdownDivider, BDropdownItem, BDropdown },
+    components: { PartSwitch, SetNav, FontAwesomeIcon, BDropdownDivider, BDropdownItem, BDropdown },
     emits: ["setFixedHeader"],
     data() {
         return {
@@ -65,6 +68,8 @@ export default defineComponent({
             showAudioList: false,
             tab: {},
             songId: undefined,
+            /** The set list it is played from. */
+            playedFrom: undefined,
             onlyWords: false,
             tuningVisualizer: null,
             playing: false,
@@ -387,6 +392,10 @@ export default defineComponent({
         this.setting = getSetting();
         this.toolbarHidden = this.setting.toolbarAutoHide;
         this.tabID = this.$route.params.id;
+        if (this.$route.query.set) {
+            // Without it the tab still plays
+            getLibrary().then(({ songs, setLists }) => this.playedFrom = playedFrom(setLists, songs, this.$route.query.set, (s) => s.tabId === this.tabID), () => {});
+        }
         const urlParams = new URLSearchParams(window.location.search);
 
         try {
@@ -1830,6 +1839,7 @@ export default defineComponent({
 
 <template>
     <main class="main" :data-bs-theme="scoreTheme">
+        <SetNav v-if="playedFrom" :from="playedFrom" />
         <div class="head">
             <div class="name">
                 <div>

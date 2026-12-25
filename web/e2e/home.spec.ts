@@ -32,7 +32,7 @@ test.describe("song list", () => {
     test("songs come first, and old addresses still work", async ({ page }) => {
         await page.goto("/");
         await expect(page).toHaveURL("/songs");
-        await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Songs", "Find"]);
+        await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Songs", "Set lists", "Find"]);
         await page.goto("/tabs");
         await expect(page).toHaveURL("/songs");
         await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Find" }).click();

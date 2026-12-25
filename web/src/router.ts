@@ -4,6 +4,7 @@ import Layout from "./layouts/Layout.vue";
 import Dashboard from "./pages/Dashboard.vue";
 import Find from "./pages/Find.vue";
 import Songs from "./pages/Songs.vue";
+import SetLists from "./pages/SetLists.vue";
 import SongNew from "./pages/SongNew.vue";
 import SongEdit from "./pages/SongEdit.vue";
 import Register from "./pages/Register.vue";
@@ -33,6 +34,8 @@ const routes: RouteRecordRaw[] = [
                     { path: "/songs/write", component: SongEdit, meta: { title: "Write a song" } },
                     { path: "/songs/:id", component: Songs, meta: { key: "songs", title: "Songs" } },
                     { path: "/songs/:id/edit", component: SongEdit, meta: { title: "Edit the song" } },
+                    { path: "/set-lists", component: SetLists, meta: { title: "Set lists" } },
+                    { path: "/set-lists/:id", component: SetLists, meta: { title: "Set lists" } },
                     { path: "/tabs", redirect: "/songs" },
                     {
                         path: "/tab/:id/edit/info",

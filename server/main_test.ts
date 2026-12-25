@@ -256,6 +256,45 @@ Deno.test({
 });
 
 Deno.test({
+    name: "set lists keep songs in order (HTTP)",
+    sanitizeOps: false,
+    sanitizeResources: false,
+    fn: async () => {
+        const headers = { ...await registerAndSignIn("test+ci@example.com"), "Content-Type": "application/json" };
+        const post = async (url: string, body: unknown) => await (await fetch(baseURL + url, { method: "POST", headers, body: JSON.stringify(body) })).json();
+        const remove = async (url: string) => await (await fetch(baseURL + url, { method: "DELETE", headers })).body?.cancel();
+        const all = async (url = "/api/library") => (await (await fetch(baseURL + url, { headers })).json()).setLists;
+        const add = async (title: string) => ({ songId: (await post("/api/songs", { content: `{title: ${title}}\n{artist: Set}\n\n[Am]la` })).id as string });
+        const one = await add("One"), two = await add("Two"), tab = { tabId: await createTab(new Uint8Array([1, 2, 3]), "gp", "Three", "Set", "three.gp") };
+
+        const { id, version } = await post("/api/set-lists", { name: " Friday ", songs: [one] });
+        assertEquals(await all(), [{ id, name: "Friday", version: 1, songs: [one] }]);
+        const address = `/api/set-lists/${id}`;
+        // Two songs at the same moment, and one that is there already
+        await Promise.all([post(`${address}/song`, { song: two, inside: true }), post(`${address}/song`, { song: tab, inside: true }), post(`${address}/song`, { song: one, inside: true })]);
+        assertEquals((await all("/api/library/copy"))[0].songs.length, 3);
+
+        // An order from before those changes would lose them
+        assertEquals((await post(address, { name: "Friday", songs: [two], version })).msg, "This set list was changed on another device. Your last change wasn't saved.");
+        const [now] = await all();
+        const answer = await post(address, { name: "Saturday", songs: [tab, two, one], version: now.version });
+        assertEquals(await all(), [{ id, name: "Saturday", version: answer.version, songs: [tab, two, one] }]);
+
+        await remove(`/api/song/${encodeURIComponent(two.songId)}`);
+        assertEquals((await all())[0].songs, [tab, one]);
+        await post(`${address}/song`, { song: tab, inside: false });
+        assertEquals((await all())[0].songs, [one]);
+
+        assertEquals((await post("/api/set-lists", { name: "" })).msg, "The set list needs a name.");
+        assertEquals((await fetch(baseURL + address, { method: "POST", body: "{}" })).status, 400);
+        await remove(address);
+        assertEquals(await all(), []);
+        assertEquals((await post(`${address}/song`, { song: one, inside: true })).msg, "This set list was deleted.");
+        await remove(`/api/song/${encodeURIComponent(one.songId)}`);
+    },
+});
+
+Deno.test({
     name: "a device can keep a copy of the songs (HTTP)",
     sanitizeOps: false,
     sanitizeResources: false,
