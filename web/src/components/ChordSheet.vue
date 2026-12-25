@@ -38,6 +38,22 @@ function tap(e: MouseEvent) {
     display: flex;
     flex-direction: column;
     gap: 1.5em;
+
+    // Set by the song page when the whole song fits on the screen this way
+    &.two {
+        display: block;
+        columns: 2;
+        column-gap: 64px;
+        column-rule: 1px solid var(--line);
+
+        > section {
+            break-inside: avoid;
+
+            &:not(:last-child) {
+                margin-bottom: 1.5em;
+            }
+        }
+    }
 }
 
 .tappable :deep([data-chord]) {

@@ -139,6 +139,55 @@ function place(el: HTMLElement, at: Element) {
     el.style.top = `${scrollY + Math.max(6, y)}px`;
 }
 
+// ---- Two columns
+
+const side = ref<HTMLElement>();
+const oneColumn = ref(localStorage.getItem("song-columns") === "1");
+watch(oneColumn, (v) => v ? localStorage.setItem("song-columns", "1") : localStorage.removeItem("song-columns"));
+/** The song is too long for the screen, but in two columns all of it fits. */
+const fitsInTwo = ref(false);
+const two = computed(() => fitsInTwo.value && !oneColumn.value);
+
+/** Two columns only help when nobody has to scroll down the left one and back up for the right one. */
+function measure() {
+    const el = side.value?.querySelector<HTMLElement>(".sheet");
+    if (!el) {
+        fitsInTwo.value = false;
+        return;
+    }
+    const now = el.classList.contains("two"), wide = el.offsetWidth >= 36 * parseFloat(getComputedStyle(el).fontSize);
+    el.classList.remove("two");
+    const isLong = el.getBoundingClientRect().bottom + scrollY > innerHeight;
+    el.classList.add("two");
+    // The lines of a tab can't wrap
+    const cut = [...el.querySelectorAll("pre")].some((tab) => tab.scrollWidth > tab.clientWidth);
+    fitsInTwo.value = wide && isLong && !cut && el.offsetHeight <= innerHeight - 48;
+    el.classList.toggle("two", now);
+}
+
+let width = 0;
+/** Not when only the height changes: opening a chorus should not move the words around. */
+const resized = new ResizeObserver(([{ contentRect }]) => {
+    if (contentRect.width !== width) {
+        width = contentRect.width;
+        measure();
+    }
+});
+watch(side, (el) => {
+    resized.disconnect();
+    el && resized.observe(el);
+});
+watch([content, steps, size, showChords, showVideo], measure, { flush: "post" });
+watch(two, (now) => {
+    if (now) {
+        stop(true);
+        // Nothing scrolls, but the screen has to stay on while someone plays
+        requestWakeLock();
+    } else {
+        releaseWakeLock();
+    }
+});
+
 // ---- Scrolling
 
 /** The last speed used is where a song without its own begins. */
@@ -169,7 +218,7 @@ function step(now: number) {
 }
 
 function start() {
-    if (scrolling.value) {
+    if (scrolling.value || two.value) {
         return;
     }
     scrolling.value = true;
@@ -181,11 +230,11 @@ function start() {
     requestWakeLock();
 }
 
-function stop() {
+function stop(stayAwake = false) {
     cancelAnimationFrame(frame);
     if (scrolling.value) {
         scrolling.value = false;
-        releaseWakeLock();
+        stayAwake || releaseWakeLock();
     }
 }
 
@@ -303,9 +352,15 @@ onMounted(() => {
     load();
     askNeighbours();
     document.addEventListener("visibilitychange", refresh);
+    addEventListener("resize", measure);
+    // Letters of another font are not as wide
+    document.fonts.ready.then(measure);
 });
 onBeforeUnmount(() => {
     grown?.disconnect();
+    resized.disconnect();
+    removeEventListener("resize", measure);
+    two.value && releaseWakeLock();
     document.removeEventListener("visibilitychange", refresh);
     stop();
 });
@@ -371,7 +426,7 @@ onBeforeUnmount(() => {
                 </div>
             </section>
 
-            <article v-if="id" class="song-side">
+            <article v-if="id" ref="side" class="song-side">
                 <router-link class="all" to="/songs">All songs</router-link>
                 <p v-if="songError" role="alert">{{ songError }}</p>
                 <p v-else-if="!content" role="status" class="quiet">Loading {{ current?.title ?? "the song" }}</p>
@@ -384,7 +439,10 @@ onBeforeUnmount(() => {
                             </p>
                             <PartSwitch v-if="!offline" :song-id="id" :tab-id="tabId" now="chords" />
                         </div>
-                        <button v-if="!scrolling" type="button" class="btn btn-primary scroll" @click="start">Start scrolling</button>
+                        <div class="ways">
+                            <button v-if="fitsInTwo && !scrolling" type="button" class="btn btn-secondary" @click="oneColumn = !oneColumn">{{ two ? "One column" : "Two columns" }}</button>
+                            <button v-if="!scrolling && !two" type="button" class="btn btn-primary scroll" @click="start">Start scrolling</button>
+                        </div>
                     </div>
 
                     <div class="controls">
@@ -410,7 +468,7 @@ onBeforeUnmount(() => {
                     </div>
 
                     <SongVideo v-if="showVideo && !offline" :key="id" :song-id="id" :youtube="youtube" :has-tab="Boolean(tabId)" :title="sheet.title || id" :artist="sheet.artist" @change="changeVideo"
-                        @play="start" @pause="stop"
+                        @play="start" @pause="stop()"
                         @close="showVideo = false" />
 
                     <details v-if="cards.length" :key="id" class="chord-list" :open="showChords" @toggle="showChords = ($event.target as HTMLDetailsElement).open">
@@ -422,7 +480,7 @@ onBeforeUnmount(() => {
                         </ul>
                     </details>
 
-                    <ChordSheet :content="content" :steps="steps" :german="german" :tappable="cards.length > 0" :style="{ fontSize: `${size}px` }" @pick="pick" />
+                    <ChordSheet :content="content" :steps="steps" :german="german" :class="{ two }" :tappable="cards.length > 0" :style="{ fontSize: `${size}px` }" @pick="pick" />
                     <div v-if="picked" ref="bubble" class="bubble" popover role="dialog" :aria-label="`Chord ${picked.name}`">
                         <ChordChart :key="picked.chord" v-bind="picked" :defines="sheet.defines" :picked="shapes[picked.chord]" @pick="setShape(picked.chord, $event)" />
                     </div>
@@ -441,7 +499,7 @@ onBeforeUnmount(() => {
                         <button type="button" class="btn btn-secondary" aria-label="Slower" :disabled="speed <= 1" @click="setSpeed(speed - 1)">−</button>
                         <output>{{ speed }}</output>
                         <button type="button" class="btn btn-secondary" aria-label="Faster" :disabled="speed >= 15" @click="setSpeed(speed + 1)">+</button>
-                        <button type="button" class="btn btn-primary" @click="stop">Stop</button>
+                        <button type="button" class="btn btn-primary" @click="stop()">Stop</button>
                     </div>
                 </template>
             </article>
@@ -564,6 +622,12 @@ onBeforeUnmount(() => {
     .quiet {
         margin-right: 6px;
     }
+}
+
+.ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 .controls div .btn,
@@ -711,6 +775,7 @@ footer {
         }
     }
 
+    .ways,
     .scroll {
         width: 100%;
         min-height: 56px;
