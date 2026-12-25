@@ -16,14 +16,17 @@ export function draw(into: HTMLElement, shape: Shape, leftHanded: boolean): void
         fingerColor: "currentColor",
         // The page's background, so that the numbers show in light and dark
         fingerTextColor: "var(--bg)",
-        fingerTextSize: 32,
-        fingerSize: 0.8,
+        fingerTextSize: 40,
+        fingerSize: 0.95,
         fretSize: 1.25,
         fretLabelFontSize: 44,
         fretLabelFormat: "number",
         strokeWidth: 3,
         sidePadding: 0.12,
+        // All charts are as high, also those without x and o above. The name stands in the page, not in here
         fixedDiagramPosition: true,
+        titleFontSize: 1,
+        titleBottomMargin: 0,
         fontFamily: "inherit",
     }).chord({ fingers, barres, position }).draw();
     // The element around it says what the chart shows

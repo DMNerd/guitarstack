@@ -112,12 +112,24 @@ const bubble = ref<HTMLElement>();
 async function pick(chord: string, at: Element) {
     picked.value = card(chord);
     await nextTick();
-    const el = bubble.value!, { left, top, bottom } = at.getBoundingClientRect();
+    const el = bubble.value!;
     el.showPopover?.();
-    // Below the chord, or above it near the end of the screen
-    const { width, height } = el.getBoundingClientRect(), below = bottom + 6 + height < innerHeight;
-    el.style.left = `${Math.max(12, Math.min(left - 12, document.documentElement.clientWidth - width - 12))}px`;
-    el.style.top = `${scrollY + (below ? bottom + 6 : Math.max(12, top - height - 6))}px`;
+    grown?.disconnect();
+    // It grows once the chart is there
+    grown = new ResizeObserver(() => place(el, at));
+    grown.observe(el);
+}
+
+let grown: ResizeObserver | undefined;
+
+/** Below the chord, or above it near the end of the screen. On a low screen it goes beside it. */
+function place(el: HTMLElement, at: Element) {
+    const { left, right, top, bottom } = at.getBoundingClientRect(), { width, height } = el.getBoundingClientRect();
+    const screen = document.documentElement.clientWidth, below = bottom + 6 + height <= innerHeight - 6, above = top - 6 - height >= 6;
+    const x = below || above ? left - 12 : right + 6 + width <= screen - 12 ? right + 6 : left - 6 - width;
+    const y = below ? bottom + 6 : above ? top - 6 - height : innerHeight - 6 - height;
+    el.style.left = `${Math.max(12, Math.min(x, screen - width - 12))}px`;
+    el.style.top = `${scrollY + Math.max(6, y)}px`;
 }
 
 // ---- Scrolling
@@ -285,6 +297,7 @@ onMounted(() => {
     document.addEventListener("visibilitychange", refresh);
 });
 onBeforeUnmount(() => {
+    grown?.disconnect();
     document.removeEventListener("visibilitychange", refresh);
     stop();
 });
@@ -396,7 +409,7 @@ onBeforeUnmount(() => {
                         <summary>Chords in this song</summary>
                         <ul v-if="showChords">
                             <li v-for="c in cards" :key="c.chord">
-                                <ChordChart v-bind="c" :defines="sheet.defines" />
+                                <ChordChart v-bind="c" :defines="sheet.defines" in-row />
                             </li>
                         </ul>
                     </details>
@@ -584,10 +597,11 @@ onBeforeUnmount(() => {
 
     ul {
         display: flex;
-        flex-wrap: wrap;
-        gap: 20px 24px;
+        gap: 12px;
         margin: 4px 0 0;
-        padding: 0;
+        padding: 0 0 8px;
+        // One row that scrolls sideways, so that the words stay in sight
+        overflow-x: auto;
         list-style: none;
     }
 }
@@ -651,6 +665,12 @@ footer {
 
     .btn-primary {
         margin-left: 12px;
+    }
+}
+
+@media (min-width: 1200px) {
+    .chord-list ul {
+        flex-wrap: wrap;
     }
 }
 

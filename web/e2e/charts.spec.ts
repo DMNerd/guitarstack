@@ -30,8 +30,15 @@ test.describe("chord charts", () => {
         await bubble(page).getByRole("button", { name: "Next shape for C" }).click();
         await expect(bubble(page).getByText(/^2 of \d+$/)).toBeVisible();
         await expect(bubble(page).getByRole("img")).not.toHaveAttribute("aria-label", "C, from the lowest string: x 3 2 0 1 0");
+        const second = (await bubble(page).getByRole("img").getAttribute("aria-label"))!;
         await page.keyboard.press("Escape");
         await expect(bubble(page)).toBeHidden();
+        // The shape is kept, and the list shows the same one
+        await page.reload();
+        await page.getByText("Chords in this song").click();
+        await expect(page.locator(".chord-list").getByRole("button", { name: second })).toBeVisible();
+        await page.locator(".chord-list").getByRole("button", { name: second }).click();
+        await expect(page.locator(".chord-list").getByText(/^3 of \d+ ›$/)).toBeVisible();
 
         await page.getByRole("button", { name: "Key up" }).click();
         await page.getByRole("button", { name: "Key up" }).click();
@@ -42,13 +49,28 @@ test.describe("chord charts", () => {
     test("the list of chords stays open for the next song, with the song's own shapes", async ({ page }) => {
         await open(page, "{define: G frets 3 2 0 0 3 3}\n\n[G]Down by the [C/G]water [C13sus4]la");
         const list = page.locator(".chord-list");
-        await expect(list.getByRole("img")).toHaveCount(0);
+        await expect(list.locator(".board")).toHaveCount(0);
         await page.getByText("Chords in this song").click();
         await expect(list.locator("svg")).toHaveCount(2);
         await expect(list.getByRole("img").first()).toHaveAttribute("aria-label", "G, from the lowest string: 3 2 0 0 3 3");
         await expect(list.getByText("No chart for this chord.")).toBeVisible();
         await page.reload();
         await expect(list.locator("svg")).toHaveCount(2);
+    });
+
+    test("the chart stays on a low screen, and a row of charts leaves the words in sight", async ({ page }) => {
+        await page.setViewportSize({ width: 375, height: 420 });
+        await open(page, "\n[C]Down [G]by [D]the [Em]water [Am]down [F]by [Bm]the [A]shore\n\n[G]More\n[C]and\n[G]more\n[D]to\n[G]sing");
+        for (const chord of ["C", "Bm", "D"]) {
+            await page.locator(".sheet .chord", { hasText: new RegExp(`^${chord} $`) }).last().click();
+            await expect(bubble(page).locator("svg")).toBeVisible();
+            await expect(bubble(page)).toBeInViewport({ ratio: 1 });
+            await page.keyboard.press("Escape");
+        }
+        await page.getByText("Chords in this song").click();
+        await expect(page.locator(".chord-list svg")).toHaveCount(8);
+        expect((await page.locator(".chord-list").boundingBox())!.height).toBeLessThan(260);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
 
     test("another tuning has no charts, because they would be wrong", async ({ page }) => {
