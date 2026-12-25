@@ -117,7 +117,8 @@ const songLink = computed(() => fretboard());
 const fits = computed(() => instrument.value !== "guitar" || fitsShapes(tuning.value));
 /** In another tuning only the shapes that the song brings along are right. */
 const card = (chord: string) => ({ chord, name: german ? toGerman(chord) : chord, url: fretboard(chord), chart: fits.value || Object.hasOwn(defines.value, chord) });
-const cards = computed(() => songChords(sheet.value, steps.value).map(card).filter((c) => c.chart || c.url));
+const chords = computed(() => songChords(sheet.value, steps.value));
+const cards = computed(() => chords.value.map(card).filter((c) => c.chart || c.url));
 const showChords = ref(localStorage.getItem("song-chords") === "1");
 watch(showChords, (v) => localStorage.setItem("song-chords", v ? "1" : "0"));
 
@@ -501,7 +502,7 @@ onBeforeUnmount(() => {
                         @play="start" @pause="stop()"
                         @close="showVideo = false" />
 
-                    <details v-if="cards.length" :key="id" class="chord-list" :open="showChords" @toggle="showChords = ($event.target as HTMLDetailsElement).open">
+                    <details v-if="chords.length" :key="id" class="chord-list" :open="showChords" @toggle="showChords = ($event.target as HTMLDetailsElement).open">
                         <summary>Chords in this song</summary>
                         <div v-if="showChords" class="for">
                             <label for="song-instrument" class="visually-hidden">Charts for</label>
@@ -509,7 +510,8 @@ onBeforeUnmount(() => {
                                 <option v-for="({ name }, i) in INSTRUMENTS" :key="i" :value="i">{{ name }}</option>
                             </select>
                         </div>
-                        <ul v-if="showChords">
+                        <p v-if="showChords && !cards.length" class="no-charts">No guitar charts for the tuning {{ tuning }}.</p>
+                        <ul v-else-if="showChords">
                             <li v-for="c in cards" :key="c.chord">
                                 <ChordChart v-bind="c" :defines="defines" :instrument="instrument" :picked="shapes[shapeKey(c.chord)]" in-row @pick="setShape(c.chord, $event)" />
                             </li>
@@ -709,6 +711,11 @@ onBeforeUnmount(() => {
         position: absolute;
         top: 0;
         left: 180px;
+    }
+
+    .no-charts {
+        margin: 8px 0 0;
+        color: var(--muted);
     }
 
     ul {

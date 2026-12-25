@@ -40,8 +40,12 @@ export function readPasted(input: string): Pasted {
     readTitleLine(found);
     // Ultimate Guitar has it in the address, and a tab in the names of its strings
     const inAddress = /-(ukulele|mandolin)-(?:[a-z]+-)*\d+\/?$/.exec(found.source ?? "")?.[1];
-    found.instrument ||= inAddress || byStrings((found.tuning ?? "").split(" ")) || byStrings(tabStrings(found.text)) ||
-        byName(FOR.exec(found.text.split("\n", 40).join("\n"))?.[0] ?? "") || byName(/\((.*)\)/.exec(found.title)?.[1] ?? "");
+    const strings = tabStrings(found.text), tuning = (found.tuning ?? "").split(" ");
+    found.instrument ||= inAddress || byStrings(tuning) || byStrings(strings);
+    // With six strings it is for the guitar, whatever a remark says about other versions
+    if (!found.instrument && Math.max(strings.length, tuning.length) < 6) {
+        found.instrument = byName(FOR.exec(found.text.split("\n", 40).join("\n"))?.[0] ?? "") || byName(/\((.*)\)/.exec(found.title)?.[1] ?? "");
+    }
     return found;
 }
 

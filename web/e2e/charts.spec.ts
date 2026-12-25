@@ -84,7 +84,14 @@ test.describe("chord charts", () => {
         await open(page, "{comment: Tuning: D A D G A D}\n\n[C]Down by the [G]water");
         await page.locator(".sheet .chord", { hasText: "C" }).click();
         await expect(bubble(page)).toHaveCount(0);
-        await expect(page.getByText("Chords in this song")).toHaveCount(0);
+        await page.getByText("Chords in this song").click();
+        await expect(page.getByText("No guitar charts for the tuning D A D G A D.")).toBeVisible();
+        // Another instrument has them, and the way back stays
+        await page.getByLabel("Charts for").selectOption("mandolin");
+        await expect(page.locator(".chord-list svg")).toHaveCount(2);
+        await page.getByLabel("Charts for").selectOption("guitar");
+        await expect(page.locator(".chord-list svg")).toHaveCount(0);
+        await expect(page.getByLabel("Charts for")).toBeVisible();
     });
 
     test("ukulele and mandolin have their own charts, for one song or for all", async ({ page }) => {

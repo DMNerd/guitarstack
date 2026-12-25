@@ -56,6 +56,7 @@ Deno.test("mandolin, ukulele and banjo tabs sound as high as they should", () =>
     assert.deepEqual(of("GDAE"), [[43, 38, 33, 28], "Bass"]);
     // Without names on the strings, the song has to say it. A lower string is still a mandolin
     assert.deepEqual(of("    ", { instrument: "mandolin" }), [[76, 69, 62, 55], "Mandolin"]);
+    assert.deepEqual(of("GDAE", { instrument: "mandolin" }), [[43, 38, 33, 28], "Bass"]);
     assert.deepEqual(of("DADG", { instrument: "mandolin" }), [[74, 69, 62, 55], "Mandolin"]);
 });
 

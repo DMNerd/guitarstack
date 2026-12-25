@@ -168,7 +168,9 @@ export function tabToMusicXML(
     const n = +Object.keys(count).sort((a, b) => count[b] - count[a])[0];
     sy = sy.filter((s) => s.lines.length === n);
     const labels = sy[0].lines.map((l) => pc(l.label)).reverse(), named = Object.values(OTHERS).find((o) => o.open.length === n && o.open.every((v, i) => v % 12 === labels[i]));
-    const other = named ?? (OTHERS[info.instrument]?.open.length === n ? OTHERS[info.instrument] : null);
+    // A song for another instrument can have a tab for the bass, which its strings tell
+    const said = OTHERS[info.instrument], apart = (open) => open.filter((v, i) => v % 12 !== labels[i]).length;
+    const other = named ?? (said?.open.length === n && !(labels.every((l) => l !== null) && apart(STD[n]) < apart(said.open)) ? said : null);
     const tune = tuningOf(info.tuning, n, sy[0], other), parts = sy.map((s) => ({ ...s, ms: measures(s) })), all = parts.flatMap((p) => p.ms);
     const firsts = all.filter((m) => m.ev.length).map((m) => m.ev[0].c).sort((a, b) => a - b);
     if (!firsts.length) throw new Error("The tab has no notes.");
