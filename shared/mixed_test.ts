@@ -83,3 +83,44 @@ Deno.test("leaves other songs as they are", () => {
     assert.equal(takeApart(verse("river")), null);
     assert.equal(read(`Title: Test\n\n${staff}`).chords, false);
 });
+
+const lines = (who: string) => `${who} walks along the water\n${who} waits beside the door\n${who} looks up at the morning\nAnd ${who} is here no more`;
+const names = (text: string) => songParts(read(`Title: Test\n\n${text}`).text).sheet.sections.map((s) => `${s.name}: ${s.lines.length}`);
+
+Deno.test("words under a name stay words, however short they are", () => {
+    const song = `${staff}\n\n[Verse 1]\n${lines("John")}\n\nOne more for John\n\n[Chorus]\nSing me a song\nSing it all night\n\n[Chorus]\n\n[Outro]\nGood night`;
+    const text = read(`Title: Test\n\n${song}`).text;
+    assert.deepEqual(text.match(/^\{(?:start|chorus).*/gm), ["{start_of_verse: Verse 1}", "{start_of_chorus: Chorus}", "{chorus}", "{start_of_verse: Outro}"]);
+    assert.match(text, /no more\n\nOne more for John\n\{end_of_verse\}/);
+    assert.doesNotMatch(text, /Notes/);
+});
+
+Deno.test("names without brackets and marks name the parts too", () => {
+    assert.deepEqual(names(`${staff}\n\nVerse 1:\n${lines("John")}\n\nChorus:\n${lines("Mary")}`), ["Verse 1: 4", "Chorus: 4"]);
+    const text = read(`Title: Test\n\nPlay the riff twice.\n\n${staff}\n\n1. ${lines("John")}\n\nR: ${lines("Mary")}\n\n2. ${lines("Pete")}\n\nR:`).text;
+    assert.deepEqual(text.match(/^\{(?:start|chorus|comment).*/gm), [
+        "{start_of_verse: Verse 1}",
+        "{start_of_chorus: Chorus}",
+        "{start_of_verse: Verse 2}",
+        "{chorus}",
+        "{start_of_notes: Notes}",
+        "{comment: Play the riff twice.}",
+    ]);
+    assert.doesNotMatch(text, /1\.|R:/);
+});
+
+Deno.test("only a chorus comes back as {chorus}", () => {
+    const text = takeApart(`${staff}\n\n[Chorus]\n${lines("Mary")}\n\n[Verse 1]\n${lines("John")}\n\n[Verse 2]\n${lines("John")}\n\n[Chorus]\n${lines("Mary")}`)!.text;
+    assert.deepEqual(text.match(/^[\[{].*/gm)?.slice(0, 4), ["[Chorus]", "[Verse 1]", "[Verse 2]", "{chorus}"]);
+});
+
+Deno.test("chords inside the words and ChordPro are left alone", () => {
+    assert.equal(takeApart(`${staff}\n\n[Am]${lines("John")}\n\n${staff}`), null);
+    assert.equal(takeApart(`{start_of_tab}\n${staff}\n{end_of_tab}\n\n${lines("John")}`), null);
+});
+
+Deno.test("a tab that can't go into the one that plays stays in the song", () => {
+    const bass = ["G", "D", "A", "E"].map((s) => `${s}|--7--7--9--9--|`).join("\n"), { tab, text } = read(`Title: Test\n\n${staff}\n\n${staff}\n\n[Bass]\n${bass}\n\n${lines("John")}`);
+    assert.equal(tab?.strings, 6);
+    assert.ok(text.includes(bass) && !text.includes(staff));
+});

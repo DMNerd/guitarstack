@@ -36,6 +36,9 @@ function markOf(line: string): Mark | null {
     };
 }
 
+/** What a line is marked as: "1. First words" is a verse, "R:" a refrain. */
+export const markedAs = (line: string) => markOf(line)?.kind;
+
 const plain = (line: string) => line.replace(/\[[^\[\]]*\]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const indent = (line: string) => line.length - line.trimStart().length;
 
