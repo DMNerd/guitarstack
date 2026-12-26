@@ -12,7 +12,7 @@ const fixedHeader = ref(false);
 const places = [{ name: "Songs", to: "/songs" }, { name: "Set lists", to: "/set-lists" }, { name: "Find", to: "/find" }];
 
 /** A song that is played from a set list belongs there. */
-const here = computed(() => route.query.set ? "/set-lists" : /^\/(?:tab\/|new-tab)/.test(route.path) ? "/songs" : route.path);
+const here = computed(() => route.query.set ? "/set-lists" : /^\/(?:tab\/|new-tab|print)/.test(route.path) ? "/songs" : route.path);
 const isHere = (to: string) => here.value.startsWith(to);
 
 watch(route, () => fixedHeader.value = false);

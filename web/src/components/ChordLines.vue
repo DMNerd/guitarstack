@@ -3,7 +3,7 @@ import { computed } from "vue";
 import type { SheetLine } from "../../../shared/chordpro.ts";
 
 // The lines of one section. A chorus that comes again holds lines of its own.
-const props = defineProps<{ lines: SheetLine[]; show: (chord: string) => string }>();
+const props = defineProps<{ lines: SheetLine[]; show: (chord: string) => string; paper?: boolean }>();
 
 /** Tab lines in a row belong in one block, so that they scroll sideways together. */
 const rows = computed(() => {
@@ -18,13 +18,16 @@ const rows = computed(() => {
     }
     return rows;
 });
+
+/** A tab on paper can't scroll, so its letters get smaller until the longest line fits. */
+const onPaper = (text: string) => ({ fontSize: `min(0.85em, ${(170 / 0.61 / Math.max(...text.split("\n").map((l) => l.length), 1)).toFixed(2)}mm)` });
 </script>
 
 <template>
     <template v-for="(line, j) in rows" :key="j">
         <p v-if="line.kind === 'comment'" class="comment">{{ line.text }}</p>
-        <pre v-else-if="line.kind === 'tab'" tabindex="0">{{ line.text }}</pre>
-        <details v-else-if="line.kind === 'chorus' && line.lines.length" class="repeat">
+        <pre v-else-if="line.kind === 'tab'" :tabindex="paper ? undefined : 0" :class="{ paper }" :style="paper ? onPaper(line.text) : undefined">{{ line.text }}</pre>
+        <details v-else-if="line.kind === 'chorus' && line.lines.length && !paper" class="repeat">
             <summary>{{ line.text }}</summary>
             <ChordLines :lines="line.lines" :show="show" />
         </details>
@@ -93,6 +96,12 @@ pre {
     background: var(--panel);
     border-radius: 6px;
     overflow-x: auto;
+}
+
+pre.paper {
+    padding: 0;
+    background: none;
+    overflow: visible;
 }
 
 .repeat summary {

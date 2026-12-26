@@ -260,6 +260,7 @@ onBeforeUnmount(() => document.removeEventListener("visibilitychange", refresh))
                             <p>{{ count(list) }}</p>
                         </div>
                         <div class="actions">
+                            <router-link v-if="!editing && songs.some((s) => s.songId)" class="btn btn-secondary" :to="{ path: '/print', query: { set: id } }">Print</router-link>
                             <button v-if="!offline && songs.length" type="button" class="btn btn-secondary" @click="wantsToEdit = !wantsToEdit">{{ editing ? "Done" : "Edit" }}</button>
                             <router-link v-if="!editing && songs.some(canOpen)" class="btn btn-primary" :to="setSongURL(songs.find(canOpen)!, id)">Start playing</router-link>
                         </div>
