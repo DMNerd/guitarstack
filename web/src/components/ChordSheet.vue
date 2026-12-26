@@ -3,10 +3,12 @@ import { computed } from "vue";
 import { isChord, keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
 import ChordLines from "./ChordLines.vue";
 
-const props = withDefaults(defineProps<{ content: string; steps?: number; german?: boolean; tappable?: boolean }>(), { steps: 0, german: false });
+const props = withDefaults(defineProps<{ content: string; steps?: number; german?: boolean; tappable?: boolean; paper?: boolean }>(), { steps: 0, german: false });
 const emit = defineEmits<{ pick: [chord: string, at: Element] }>();
 
 const sheet = computed(() => parseChordPro(props.content));
+/** Remarks are folded on the screen, and paper has nothing to unfold. */
+const sections = computed(() => props.paper ? sheet.value.sections.filter((s) => s.type !== "notes") : sheet.value.sections);
 const interval = computed(() => keyInterval(songKey(sheet.value), props.steps));
 
 function show(chord: string) {
@@ -25,15 +27,15 @@ function tap(e: MouseEvent) {
 </script>
 
 <template>
-    <div class="sheet" :class="{ tappable }" @click="tap">
-        <section v-for="(section, i) in sheet.sections" :key="i" :class="{ chorus: section.type === 'chorus' }">
+    <div class="sheet" :class="{ tappable, 'on-paper': paper }" @click="tap">
+        <section v-for="(section, i) in sections" :key="i" :class="{ chorus: section.type === 'chorus' }">
             <details v-if="section.type === 'notes'">
                 <summary>{{ section.name }}</summary>
                 <ChordLines :lines="section.lines" :show="show" />
             </details>
             <template v-else>
                 <h2 v-if="section.name">{{ section.name }}</h2>
-                <ChordLines :lines="section.lines" :show="show" />
+                <ChordLines :lines="section.lines" :show="show" :paper="paper" />
             </template>
         </section>
     </div>
@@ -59,6 +61,30 @@ function tap(e: MouseEvent) {
                 margin-bottom: 1.5em;
             }
         }
+    }
+}
+
+.on-paper {
+    display: block;
+
+    > section {
+        break-inside: avoid;
+
+        &:not(:last-child) {
+            margin-bottom: 1.2em;
+        }
+    }
+
+    &.two {
+        column-gap: 12mm;
+    }
+
+    h2 {
+        break-after: avoid;
+    }
+
+    :deep(.line) {
+        break-inside: avoid;
     }
 }
 

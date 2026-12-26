@@ -410,3 +410,23 @@ a {
         }
     }
 }
+
+// ---- Paper: only the page itself, in dark letters
+
+@page {
+    margin: 15mm;
+}
+
+@media print {
+    .shell > header,
+    .shell > .skip,
+    .shell ~ footer {
+        display: none;
+    }
+
+    html,
+    body {
+        min-height: 0;
+        background: #fff;
+    }
+}

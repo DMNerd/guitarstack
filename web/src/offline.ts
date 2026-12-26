@@ -106,6 +106,12 @@ export const getSong = (id: string): Promise<Song> =>
         return sheets[id];
     });
 
+/** All songs with their words at once, for printing. */
+export async function getSheets(): Promise<{ songs: Entry[]; setLists: SetList[]; sheets: Record<string, Song> }> {
+    const { songs, setLists = [], sheets } = await ask<Pick<Copy, "songs" | "setLists" | "sheets">>("/library/copy", (copy) => copy);
+    return { songs, setLists, sheets };
+}
+
 let checking = false;
 
 /** Any answer of the server ends the offline state, see api.ts. */

@@ -515,6 +515,8 @@ onBeforeUnmount(() => {
                             </li>
                         </ul>
                     </template>
+                    <router-link v-if="shown.some((s) => s.songId) && view !== 'opened' && !query.trim()" class="print"
+                        :to="{ path: '/print', query: view === 'fav' ? { only: 'fav' } : {} }">{{ view === "fav" ? "Print your favourites" : "Print your songs" }}</router-link>
                 </div>
             </section>
 
@@ -659,6 +661,13 @@ onBeforeUnmount(() => {
         display: flex;
         align-items: center;
     }
+}
+
+.print {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 8px;
 }
 
 .star {
