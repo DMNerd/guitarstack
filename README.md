@@ -2,6 +2,8 @@
 
 Find songs, keep your chord sheets and play tabs in one app on your own server.
 
+![A song in two columns, with its chord charts above the words and the list of songs beside it](docs/screenshots/song.png)
+
 - **Songs** holds everything in one list, with favourites and what you opened last. Chord sheets come with key changes, text size, scrolling, and Czech note names (H and B). Tabs play: Guitar Pro and
   MusicXML files you upload, and text tabs you paste.
 - **Write your own**: type the words, tap above one and choose its chord. The chords of the song's key are offered first. Chords can be dragged, stay with their word when you change the text, and copy
@@ -18,6 +20,20 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
 - **Set lists**: put songs in the order you play them. Go to the next one with a swipe, a button, or a pedal that presses the arrow keys. They work without internet too.
 - **Without internet**: chord sheets open on your phone or computer with no connection. The songs are saved when you open the list and removed when you log out. Guitarstack needs an https address for
   this. On an iPhone or iPad, add it to the Home Screen, then open it from there once and log in.
+
+![A tab with the player bar below it: play, loop, count in, metronome and speed](docs/screenshots/tab.png)
+
+On a phone:
+
+<p>
+  <img src="docs/screenshots/phone-songs.png" width="32%" alt="The list of songs">
+  <img src="docs/screenshots/phone-set-list.png" width="32%" alt="A set list with five songs in order">
+  <img src="docs/screenshots/phone-song.png" width="32%" alt="A song opened from a set list, with Previous and Next">
+</p>
+
+There is a light mode too. Guitarstack follows the setting of your device:
+
+![The same song in light mode](docs/screenshots/song-light.png)
 
 ## Start
 
