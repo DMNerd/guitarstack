@@ -9,3 +9,4 @@ web/e2e
 web/test-results
 web/playwright-report
 **/*_test.ts
+docs
