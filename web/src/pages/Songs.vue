@@ -3,9 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import { keyInterval, parseChordPro, songKey, toGerman, transposeChord } from "../../../shared/chordpro.ts";
 import { fretboardURL, readTuning, songChords } from "../../../shared/fretboard.ts";
-import { byStrings, type InstrumentName, instrumentOf, INSTRUMENTS, isInstrument, stringNames } from "../../../shared/instruments.ts";
-import { fitsShapes } from "../../../shared/shapes.ts";
+import { INSTRUMENTS } from "../../../shared/instruments.ts";
 import type { SetList } from "../../../shared/set-lists.ts";
+import { chartsOf } from "../../../shared/song-charts.ts";
 import { FASTEST, SLOWEST } from "../../../shared/song-settings.ts";
 import { api, type Entry, message, neighbours, offline, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
@@ -88,12 +88,7 @@ function setKey(up: number) {
 // ---- Instrument
 
 const pickedInstrument = ref("");
-const songInstrument = computed(() => instrumentOf(sheet.value));
-const instrument = computed<InstrumentName>(() => isInstrument(pickedInstrument.value) ? pickedInstrument.value : songInstrument.value || chartInstrument);
-/** The song's tuning, unless it is for another instrument than the one that is picked. */
-const tuning = computed(() => instrument.value !== "guitar" ? stringNames(instrument.value).join(" ") : byStrings(sheet.value.tuning.split(" ")) ? "" : sheet.value.tuning);
-/** The shapes the song brings along are for its own instrument. */
-const defines = computed(() => instrument.value === (songInstrument.value || "guitar") ? sheet.value.defines : {});
+const charts = computed(() => chartsOf(sheet.value, pickedInstrument.value, chartInstrument));
 
 function setInstrument(name: string) {
     pickedInstrument.value = name;
@@ -108,7 +103,7 @@ function fretboard(chord?: string) {
     const from = songKey(sheet.value);
     return tuningVisualizer.value
         ? fretboardURL(tuningVisualizer.value, {
-            strings: readTuning(tuning.value),
+            strings: readTuning(charts.value.tuning),
             capo: sheet.value.capo,
             key: transposeChord(from, keyInterval(from, steps.value)),
             chord,
@@ -119,9 +114,7 @@ const songLink = computed(() => fretboard());
 
 // ---- Chords and their charts
 
-const fits = computed(() => instrument.value !== "guitar" || fitsShapes(tuning.value));
-/** In another tuning only the shapes that the song brings along are right. */
-const card = (chord: string) => ({ chord, name: german ? toGerman(chord) : chord, url: fretboard(chord), chart: fits.value || Object.hasOwn(defines.value, chord) });
+const card = (chord: string) => ({ chord, name: german ? toGerman(chord) : chord, url: fretboard(chord), chart: charts.value.has(chord) });
 const chords = computed(() => songChords(sheet.value, steps.value));
 const cards = computed(() => chords.value.map(card).filter((c) => c.chart || c.url));
 const showChords = ref(localStorage.getItem("song-chords") === "1");
@@ -129,10 +122,10 @@ watch(showChords, (v) => localStorage.setItem("song-chords", v ? "1" : "0"));
 
 /** The shape picked for a chord, kept for each song. */
 const shapes = ref<Record<string, string>>({});
-const shapeKey = (chord: string) => instrument.value === "guitar" ? chord : `${chord}@${instrument.value}`;
 function setShape(chord: string, shape: string) {
-    shapes.value[shapeKey(chord)] = shape;
-    choose(id.value, { shape: [shapeKey(chord), shape] });
+    const name = charts.value.shapeKey(chord);
+    shapes.value[name] = shape;
+    choose(id.value, { shape: [name, shape] });
 }
 
 const picked = ref<ReturnType<typeof card>>();
@@ -570,21 +563,22 @@ onBeforeUnmount(() => {
                         <summary>Chords in this song</summary>
                         <div v-if="showChords" class="for">
                             <label for="song-instrument" class="visually-hidden">Charts for</label>
-                            <select id="song-instrument" class="form-select" :value="instrument" @change="setInstrument(($event.target as HTMLSelectElement).value)">
+                            <select id="song-instrument" class="form-select" :value="charts.instrument" @change="setInstrument(($event.target as HTMLSelectElement).value)">
                                 <option v-for="({ name }, i) in INSTRUMENTS" :key="i" :value="i">{{ name }}</option>
                             </select>
                         </div>
-                        <p v-if="showChords && !cards.length" class="no-charts">No guitar charts for the tuning {{ tuning }}.</p>
+                        <p v-if="showChords && !cards.length" class="no-charts">No guitar charts for the tuning {{ charts.tuning }}.</p>
                         <ul v-else-if="showChords">
                             <li v-for="c in cards" :key="c.chord">
-                                <ChordChart v-bind="c" :defines="defines" :instrument="instrument" :picked="shapes[shapeKey(c.chord)]" in-row @pick="setShape(c.chord, $event)" />
+                                <ChordChart v-bind="c" :defines="charts.defines" :instrument="charts.instrument" :picked="shapes[charts.shapeKey(c.chord)]" in-row @pick="setShape(c.chord, $event)" />
                             </li>
                         </ul>
                     </details>
 
                     <ChordSheet :content="content" :steps="steps" :german="german" :class="{ two }" :tappable="cards.length > 0" :style="{ fontSize: `${size}px` }" @pick="pick" />
                     <div v-if="picked" ref="bubble" class="bubble" popover role="dialog" :aria-label="`Chord ${picked.name}`">
-                        <ChordChart :key="picked.chord" v-bind="picked" :defines="defines" :instrument="instrument" :picked="shapes[shapeKey(picked.chord)]" @pick="setShape(picked.chord, $event)" />
+                        <ChordChart :key="picked.chord" v-bind="picked" :defines="charts.defines" :instrument="charts.instrument" :picked="shapes[charts.shapeKey(picked.chord)]"
+                            @pick="setShape(picked.chord, $event)" />
                     </div>
 
                     <router-link v-if="from?.next" class="btn btn-secondary next" :to="setSongURL(from.next, from.list.id)" replace>Next: {{ from.next.title }}</router-link>

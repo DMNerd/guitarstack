@@ -63,6 +63,30 @@ test.describe("printing songs", () => {
         await expect(sheet(page, "Print first").locator(".comment")).toHaveText("Chorus");
     });
 
+    test("each song has its chord charts, in the shapes picked for it", async ({ page }) => {
+        const shapes = { D: { value: "x 5 7 7 7 5", at: Date.now() } };
+        await page.request.post(`/api/song/${encodeURIComponent(ids[0])}/settings`, { data: { key: { value: 2, at: Date.now() }, shapes } });
+        await page.goto(`/print?set=${setId}`);
+        const charts = sheet(page, "Print first").locator(".charts");
+        await expect(charts.locator("svg")).toHaveCount(2);
+        await expect(charts.getByRole("img").first()).toHaveAttribute("aria-label", "D, from the lowest string: x 5 7 7 7 5");
+        await expect(charts.getByRole("img").last()).toHaveAttribute("aria-label", "A, from the lowest string: x 0 2 2 2 0");
+        // A song without chords has none
+        await expect(sheet(page, "Print tab").locator(".charts")).toHaveCount(0);
+
+        await page.request.post(`/api/song/${encodeURIComponent(ids[0])}/settings`, { data: { instrument: { value: "ukulele", at: Date.now() } } });
+        await page.reload();
+        await expect(charts.getByRole("img").first()).toHaveAttribute("aria-label", /^D, from the G string: \d \d \d \d$/);
+        await expect(sheet(page, "Print first").locator("header")).toContainText("charts for ukulele");
+
+        // The choice is kept on the device
+        await page.getByLabel("Chord charts").uncheck();
+        await expect(page.locator(".charts")).toHaveCount(0);
+        await page.reload();
+        await expect(sheet(page, "Print first")).toBeVisible();
+        await expect(page.locator(".charts")).toHaveCount(0);
+    });
+
     test("only a song that is too long for a page goes into two columns, and tabs fit", async ({ page }) => {
         await page.goto(`/print?set=${setId}`);
         await expect(sheet(page, "Print long").locator(".sheet")).toHaveClass(/two/);
