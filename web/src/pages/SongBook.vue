@@ -6,6 +6,7 @@ import { songChords } from "../../../shared/fretboard.ts";
 import { INSTRUMENTS } from "../../../shared/instruments.ts";
 import { type SetList, songsOf } from "../../../shared/set-lists.ts";
 import { chartsOf } from "../../../shared/song-charts.ts";
+import { stepsIn } from "../../../shared/song-settings.ts";
 import { type Entry, message } from "../api.ts";
 import { getSetting } from "../app.ts";
 import ChordSheet from "../components/ChordSheet.vue";
@@ -36,7 +37,7 @@ const book = computed(() => {
     // In a set list the numbers are the same as on the screen, so a song with only a tab keeps its place
     return entries.filter((s) => setList.value || s.songId).map((s, i) => {
         const content = s.songId && Object.hasOwn(sheets, s.songId) ? sheets[s.songId].content : "", sheet = parseChordPro(content);
-        const written = songKey(sheet), settings = s.songId ? settingsOf(s.songId) : {}, steps = settings.key?.value ?? 0;
+        const written = songKey(sheet), settings = s.songId ? settingsOf(s.songId) : {}, steps = stepsIn(settings, setList.value?.id);
         const key = written && transposeChord(written, keyInterval(written, steps));
         const { instrument, defines, has, shapeKey } = chartsOf(sheet, settings.instrument?.value, chartInstrument);
         const chords = songChords(sheet, steps).filter(has).map((chord) => ({ chord, name: german ? toGerman(chord) : chord, picked: settings.shapes?.[shapeKey(chord)]?.value }));

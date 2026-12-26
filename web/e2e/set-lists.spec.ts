@@ -118,6 +118,48 @@ test.describe("set lists", () => {
         await expect(heading(page)).toHaveText("Set opener");
     });
 
+    test("a song has its own key in a set list", async ({ page }) => {
+        await make(page, [{ songId: ids[0] }, { songId: ids[1] }]);
+        const key = page.getByRole("combobox", { name: "Key" }), inList = page.locator(".song-side ol .key"), only = page.getByText("Only in this set list");
+        const sent = () => page.waitForResponse((r) => r.url().endsWith("/settings") && r.request().method() === "POST" && r.ok());
+        const song = `/songs/${encodeURIComponent(ids[0])}`;
+        await page.goto(song);
+        let done = sent();
+        await key.selectOption("G");
+        await done;
+        await page.goto(`/set-lists/${setId}`);
+        await expect(inList).toHaveText(["G", "C"]);
+
+        await page.getByRole("link", { name: "Start playing" }).click();
+        await expect(key).toHaveValue("7");
+        await expect(only).toHaveCount(0);
+        done = sent();
+        await key.selectOption("A");
+        await done;
+        await expect(only).toBeVisible();
+        await expect(page.locator(".sheet .chord").first()).toHaveText("A");
+        await page.goBack();
+        await expect(inList).toHaveText(["A", "C"]);
+
+        // Everywhere else the song stays as it was, and paper follows the set list
+        await page.goto(song);
+        await expect(key).toHaveValue("7");
+        await expect(only).toHaveCount(0);
+        await page.goto(`/print?set=${setId}`);
+        await expect(page.locator(".song header").first()).toContainText("key A");
+        await page.goto("/print");
+        await expect(page.locator(".song").filter({ hasText: "Set opener" }).locator("header")).toContainText("key G");
+
+        await page.goto(`${song}?set=${setId}`);
+        await expect(key).toHaveValue("9");
+        done = sent();
+        await page.getByRole("button", { name: "Back to G" }).click();
+        await done;
+        await expect(only).toHaveCount(0);
+        await page.reload();
+        await expect(key).toHaveValue("7");
+    });
+
     test("add an open song to a set list", async ({ page }) => {
         await make(page, [{ songId: ids[1] }]);
         await page.goto(`/songs/${encodeURIComponent(ids[0])}`);

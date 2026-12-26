@@ -6,7 +6,7 @@ import { fretboardURL, readTuning, songChords } from "../../../shared/fretboard.
 import { INSTRUMENTS } from "../../../shared/instruments.ts";
 import type { SetList } from "../../../shared/set-lists.ts";
 import { chartsOf } from "../../../shared/song-charts.ts";
-import { FASTEST, SLOWEST } from "../../../shared/song-settings.ts";
+import { FASTEST, SLOWEST, stepsIn } from "../../../shared/song-settings.ts";
 import { api, type Entry, message, neighbours, offline, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
 import ChordChart from "../components/ChordChart.vue";
@@ -69,6 +69,8 @@ const current = computed(() => songs.value?.find((s) => s.songId === id.value));
 // Key, speed and chord shapes are kept for each song on all devices, the size for all songs on this one
 const read = (name: string, fallback: number) => Number(localStorage.getItem(name) ?? fallback) || fallback;
 const steps = ref(0);
+/** The key that the song has outside of set lists. */
+const usual = ref(0);
 const size = ref(read("song-size", 20));
 const speed = ref(4);
 watch(size, (v) => localStorage.setItem("song-size", String(v)));
@@ -78,11 +80,19 @@ const keys = computed(() => {
     const from = songKey(sheet.value);
     return from ? Array.from({ length: 12 }, (_, up) => transposeChord(from, keyInterval(from, up))).map((k) => german ? toGerman(k) : k) : [];
 });
+/** Where the way back leads: in a set list to the usual key, else to the one the song is written in. */
+const home = computed(() => setId.value ? usual.value : 0);
 const within = (n: number) => ((n % 12) + 12) % 12;
 
 function setKey(up: number) {
     steps.value = within(up);
-    choose(id.value, { key: steps.value });
+    if (setId.value) {
+        // Only for this evening. The song keeps its key everywhere else
+        choose(id.value, { setKey: [setId.value, steps.value === usual.value ? null : steps.value] });
+    } else {
+        usual.value = steps.value;
+        choose(id.value, { key: steps.value });
+    }
 }
 
 // ---- Instrument
@@ -255,6 +265,8 @@ function stop(stayAwake = false) {
 // ---- Set lists
 
 const from = computed(() => id.value ? playedFrom(setLists.value, songs.value ?? [], route.query.set, (s) => s.songId === id.value) : undefined);
+/** The set list whose key counts. It is taken from the address until the set lists are there. */
+const setId = computed(() => !songs.value ? String(route.query.set ?? "") : from.value && from.value.at >= 0 ? from.value.list.id : "");
 const showPicker = ref(false);
 const goTo = (song?: Entry) => song && router.replace(setSongURL(song, from.value!.list.id));
 
@@ -300,8 +312,9 @@ function opened() {
 }
 
 function showSettings() {
-    const { key, speed: own, instrument: forOne, shapes: picks } = settingsOf(id.value);
-    steps.value = key?.value ?? 0;
+    const settings = settingsOf(id.value), { speed: own, instrument: forOne, shapes: picks } = settings;
+    steps.value = stepsIn(settings, setId.value);
+    usual.value = stepsIn(settings);
     speed.value = own?.value ?? read("song-speed", 4);
     pickedInstrument.value = forOne?.value ?? "";
     shapes.value = Object.fromEntries(Object.entries(picks ?? {}).map(([chord, { value }]) => [chord, value]));
@@ -408,6 +421,7 @@ async function remove() {
 
 watch(() => sheet.value.title, (title) => document.title = `${title || "Songs"} - Guitarstack`);
 watch(id, open);
+watch(setId, showSettings);
 watch(offline, (now) => {
     if (!now) {
         load();
@@ -541,7 +555,8 @@ onBeforeUnmount(() => {
                                 <option v-for="(k, up) in keys" :key="up" :value="up">{{ k }}</option>
                             </select>
                             <button type="button" class="btn btn-secondary" aria-label="Key up" @click="setKey(steps + 1)">+</button>
-                            <button v-if="steps" type="button" class="reset" @click="setKey(0)">Back to {{ keys[0] }}</button>
+                            <button v-if="steps !== home" type="button" class="reset" @click="setKey(home)">Back to {{ keys[home] }}</button>
+                            <span v-if="setId && steps !== usual" class="quiet">Only in this set list</span>
                         </div>
                         <a v-if="songLink" class="btn btn-secondary" :href="songLink" target="_blank" rel="noopener">Show on fretboard</a>
                         <div role="group" aria-label="Text size">
@@ -738,12 +753,14 @@ onBeforeUnmount(() => {
 
     > div {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 4px;
     }
 
     .quiet {
         margin-right: 6px;
+        white-space: nowrap;
     }
 }
 

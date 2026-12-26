@@ -36,12 +36,16 @@ function moveOld(id: string): SongSettings {
 }
 
 /** Keeps a new choice and sends it. */
-export function choose(id: string, choice: { key?: number; speed?: number; instrument?: string; shape?: [chord: string, frets: string] }): void {
+export function choose(id: string, choice: { key?: number; setKey?: [setId: string, key: number | null]; speed?: number; instrument?: string; shape?: [chord: string, frets: string] }): void {
     const old = settingsOf(id), settings = { ...old };
     // Later than what it replaces, even when the clock of this device is behind
     const next = <T>(value: T, before?: Picked<T>): Picked<T> => before?.value === value ? before : { value, at: Math.max(Date.now(), (before?.at ?? 0) + 1) };
     if (choice.key !== undefined) {
         settings.key = next(choice.key, old.key);
+    }
+    if (choice.setKey) {
+        const [setId, key] = choice.setKey;
+        settings.setKeys = { ...old.setKeys, [setId]: next(key, old.setKeys?.[setId]) };
     }
     if (choice.speed !== undefined) {
         settings.speed = next(choice.speed, old.speed);

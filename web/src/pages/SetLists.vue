@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import { keyInterval, toGerman, transposeChord } from "../../../shared/chordpro.ts";
 import { isIn, MAX_SONGS, moved, type SetList, songsOf } from "../../../shared/set-lists.ts";
+import { stepsIn } from "../../../shared/song-settings.ts";
 import { api, type Entry, message, offline } from "../api.ts";
 import { getSetting } from "../app.ts";
 import { getLibrary } from "../offline.ts";
@@ -27,7 +28,7 @@ function keyOf({ key, songId }: Entry) {
     if (!key) {
         return "";
     }
-    const played = transposeChord(key, keyInterval(key, songId ? settingsOf(songId).key?.value ?? 0 : 0));
+    const played = transposeChord(key, keyInterval(key, songId ? stepsIn(settingsOf(songId), id.value) : 0));
     return german ? toGerman(played) : played;
 }
 
