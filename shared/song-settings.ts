@@ -11,6 +11,8 @@ export interface Picked<T> {
 export interface SongSettings {
     /** Semitones up from the song's own key. */
     key?: Picked<number>;
+    /** The key in a set list, by the id of the set list. Null is the key that the song has everywhere else. */
+    setKeys?: Record<string, Picked<number | null>>;
     speed?: Picked<number>;
     /** The one the chord charts are for. */
     instrument?: Picked<string>;
@@ -19,47 +21,64 @@ export interface SongSettings {
 }
 
 export const SLOWEST = 1, FASTEST = 15;
-const MAX_SHAPES = 200;
+const MAX_SHAPES = 200, MAX_SET_KEYS = 200;
+
+/** The key a song is played in, in semitones up from its own: the one for this set list, or the one it has everywhere. */
+export const stepsIn = ({ key, setKeys }: SongSettings, setId = "") => setKeys?.[setId]?.value ?? key?.value ?? 0;
 
 /** Leaves out what makes no sense. A time in the future counts as now, or it could never be changed again. */
 export function readSettings(input: unknown, now = Date.now()): SongSettings {
-    const { key, speed, instrument, shapes } = (input ?? {}) as Record<string, unknown>;
+    const { key, setKeys, speed, instrument, shapes } = (input ?? {}) as Record<string, unknown>;
     function picked<T>(from: unknown, fits: (value: unknown) => boolean): Picked<T> | undefined {
         const { value, at } = (from ?? {}) as Picked<T>;
         return fits(value) && Number.isFinite(at) && at > 0 ? { value, at: Math.min(at, now) } : undefined;
     }
     const between = (min: number, max: number) => (n: unknown) => Number.isInteger(n) && Number(n) >= min && Number(n) <= max;
-    const all = Object.entries(shapes && typeof shapes === "object" ? shapes : {}).filter(([chord]) => /^[A-G].{0,39}$/.test(chord))
-        .map(([chord, s]) => [chord, picked<string>(s, (v) => typeof v === "string" && /^[\dx ]{1,40}$/.test(v))] as const)
-        .filter(([, s]) => s).slice(0, MAX_SHAPES) as [string, Picked<string>][];
-    return tidy({ key: picked(key, between(0, 11)), speed: picked(speed, between(SLOWEST, FASTEST)), instrument: picked(instrument, isInstrument), shapes: Object.fromEntries(all) });
+    const each = <T>(from: unknown, name: RegExp, fits: (value: unknown) => boolean) =>
+        Object.entries(from && typeof from === "object" ? from : {}).filter(([n]) => name.test(n))
+            .map(([n, s]) => [n, picked<T>(s, fits)] as const).filter((e): e is [string, Picked<T>] => Boolean(e[1]));
+    const inKey = between(0, 11);
+    return tidy({
+        key: picked(key, inKey),
+        // Those of deleted set lists stay here, so the oldest ones have to go
+        setKeys: Object.fromEntries(each<number | null>(setKeys, /^[\w-]{1,64}$/, (v) => v === null || inKey(v)).sort(([, a], [, b]) => b.at - a.at).slice(0, MAX_SET_KEYS)),
+        speed: picked(speed, between(SLOWEST, FASTEST)),
+        instrument: picked(instrument, isInstrument),
+        shapes: Object.fromEntries(each<string>(shapes, /^[A-G].{0,39}$/, (v) => typeof v === "string" && /^[\dx ]{1,40}$/.test(v)).slice(0, MAX_SHAPES)),
+    });
 }
 
-function tidy({ key, speed, instrument, shapes }: SongSettings): SongSettings {
-    return { ...key && { key }, ...speed && { speed }, ...instrument && { instrument }, ...shapes && Object.keys(shapes).length > 0 && { shapes } };
+function tidy({ key, setKeys, speed, instrument, shapes }: SongSettings): SongSettings {
+    const some = (of?: object) => of && Object.keys(of).length > 0;
+    return { ...key && { key }, ...some(setKeys) && { setKeys }, ...speed && { speed }, ...instrument && { instrument }, ...some(shapes) && { shapes } };
 }
 
 const later = <T>(a?: Picked<T>, b?: Picked<T>) => (b?.at ?? 0) > (a?.at ?? 0) ? b : a;
 
+type Each<T> = Record<string, Picked<T>>;
+const laterEach = <T>(a: Each<T> = {}, b: Each<T> = {}): Each<T> => Object.fromEntries(Object.keys({ ...a, ...b }).map((n) => [n, later(a[n], b[n])!]));
+
 /** Takes each setting from where it was picked last. The first one counts when both are as old. */
 export function newest(a: SongSettings, b: SongSettings): SongSettings {
-    const chords = new Set([...Object.keys(a.shapes ?? {}), ...Object.keys(b.shapes ?? {})]);
     return tidy({
         key: later(a.key, b.key),
+        setKeys: laterEach(a.setKeys, b.setKeys),
         speed: later(a.speed, b.speed),
         instrument: later(a.instrument, b.instrument),
-        shapes: Object.fromEntries([...chords].map((c) => [c, later(a.shapes?.[c], b.shapes?.[c])!])),
+        shapes: laterEach(a.shapes, b.shapes),
     });
 }
 
 /** The settings that differ in their time from those in another set. */
 export function changedSince(now: SongSettings, before: SongSettings): SongSettings {
     const changed = <T>(a?: Picked<T>, b?: Picked<T>) => a?.at === b?.at ? undefined : a;
+    const changedEach = <T>(a: Each<T> = {}, b: Each<T> = {}): Each<T> => Object.fromEntries(Object.entries(a).filter(([n, s]) => changed(s, b[n])));
     return tidy({
         key: changed(now.key, before.key),
+        setKeys: changedEach(now.setKeys, before.setKeys),
         speed: changed(now.speed, before.speed),
         instrument: changed(now.instrument, before.instrument),
-        shapes: Object.fromEntries(Object.entries(now.shapes ?? {}).filter(([c, s]) => changed(s, before.shapes?.[c]))),
+        shapes: changedEach(now.shapes, before.shapes),
     });
 }
 

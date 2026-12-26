@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
-import { type InstrumentName, stringNames } from "../../../shared/instruments.ts";
+import type { InstrumentName } from "../../../shared/instruments.ts";
 import { inWords } from "../../../shared/shapes.ts";
+import { chartInWords } from "../../../shared/song-charts.ts";
 import { getSetting } from "../app.ts";
 
 // One chord: its name, where the fingers go, and the other ways to play it. In a row of charts, a tap on the
@@ -15,9 +16,7 @@ const found = computed(() => props.chart && charts.value ? charts.value.findShap
 const count = computed(() => found.value?.shapes.length ?? 0);
 const at = computed(() => Math.max(0, found.value?.shapes.findIndex((s) => inWords(s) === props.picked) ?? 0));
 const shape = computed(() => found.value?.shapes[at.value]);
-const says = computed(() =>
-    shape.value ? `${props.name}, from the ${props.instrument === "guitar" ? "lowest" : stringNames(props.instrument)[0]} string: ${inWords(shape.value)}` : `Loading ${props.name}`
-);
+const says = computed(() => shape.value ? chartInWords(props.name, props.instrument, shape.value) : `Loading ${props.name}`);
 const board = ref<HTMLElement>();
 const { leftHanded } = getSetting();
 
