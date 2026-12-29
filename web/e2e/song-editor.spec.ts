@@ -34,6 +34,25 @@ test.describe("song editor", () => {
         return text;
     }
 
+    test("a song is tidied up, and undo takes it back", async ({ page }) => {
+        await page.goto("/songs/write");
+        const button = page.getByRole("button", { name: "Tidy up" }), said = page.locator(".tidied");
+        await expect(button).toBeDisabled();
+        const messy = "One  little boat\non the water\n\n\nRow, row\nover the river\n\nTwo little birds\non the shore\n\nRow, row\nover the river";
+        await words(page).fill(messy);
+        await button.click();
+        const tidy = "[Verse 1]\nOne little boat\non the water\n\n[Chorus]\nRow, row\nover the river\n\n[Verse 2]\nTwo little birds\non the shore\n\n{chorus}";
+        await expect(words(page)).toHaveValue(tidy);
+        await expect(said).toHaveText("Tidied up: named 4 parts, shortened 1 repeated chorus.");
+        await button.click();
+        await expect(said).toHaveText("Nothing to tidy up.");
+        await page.getByRole("button", { name: "Undo" }).click();
+        await expect(words(page)).toHaveValue(messy);
+        await expect(said).toBeEmpty();
+        await page.getByRole("button", { name: "Redo" }).click();
+        await expect(words(page)).toHaveValue(tidy);
+    });
+
     test("a song is written, given chords and saved", async ({ page }) => {
         await page.goto("/songs");
         await page.getByRole("link", { name: "Write a song" }).first().click();

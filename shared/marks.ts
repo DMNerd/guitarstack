@@ -11,6 +11,7 @@ const REFRAIN_ALONE = new RegExp(`^(?:${REFRAIN})( \\d)?(?=\\s*(?:$|\\(?(?:\\d+\
 const AT_THE_END = new RegExp(`^(.*\\S)\\s{2,}(R:|(?:${REFRAIN})[.:]?|\\((?:R|${REFRAIN})[.:]?\\))\\s*$`);
 const COUNT = /^\(?(\d+\s?[x×]|[x×]\s?\d+)\)?$/i;
 const NAME = /^(?:intro|outro|bridge|interlude|solo|sólo|předehra|mezihra|dohra)\s*:?$/i;
+export const isCzech = (text: string) => /[ěščřžůťďň]|\bSloka\b/i.test(text);
 /** Chords that stand in the line already, before the mark. */
 const CHORDS_BEFORE = /^\s*(?:\[[^\[\]]*\]\s*)*/;
 
@@ -38,6 +39,12 @@ function markOf(line: string): Mark | null {
 
 /** What a line is marked as: "1. First words" is a verse, "R:" a refrain. */
 export const markedAs = (line: string) => markOf(line)?.kind;
+
+/** What stands behind a refrain that is only hinted at: nothing in "(Ref.)", "2x" in "R: 2x". Null for any other line. */
+export function refrainHint(line: string): string | null {
+    const mark = markOf(line), rest = mark?.rest.trim() ?? "";
+    return mark?.kind !== "refrain" || mark.number ? null : rest ? COUNT.exec(rest)?.[1].replace(/\s/g, "") ?? null : "";
+}
 
 const plain = (line: string) => line.replace(/\[[^\[\]]*\]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const indent = (line: string) => line.length - line.trimStart().length;
@@ -102,7 +109,7 @@ export function nameParts(input: string): string {
         }
     });
 
-    const czech = /[ěščřžůťďň]/i.test(input), [VERSE, CHORUS, BETWEEN] = czech ? ["Sloka", "Refrén", "Mezihra"] : ["Verse", "Chorus", "Interlude"];
+    const czech = isCzech(input), [VERSE, CHORUS, BETWEEN] = czech ? ["Sloka", "Refrén", "Mezihra"] : ["Verse", "Chorus", "Interlude"];
     const out: string[] = [], known = new Map<string, string>();
     let last: "" | "numbered" | "verse" | "refrain" = "", latest = "";
     const firstWords = (part: string[]) => plain(part.find((l) => !isChordLine(l)) ?? "");
