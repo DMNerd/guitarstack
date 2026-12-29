@@ -65,7 +65,7 @@ function takeOut(line: string): { text: string; marks: Mark[] } {
     return { text: text + line.slice(last), marks };
 }
 
-function build(lines: { text: string; marks: Mark[] }[]): { text: string; marks: Mark[] } {
+export function build(lines: { text: string; marks: Mark[] }[]): { text: string; marks: Mark[] } {
     const marks: Mark[] = [];
     let start = 0;
     for (const l of lines) {

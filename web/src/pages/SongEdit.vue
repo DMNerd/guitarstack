@@ -29,6 +29,7 @@ import {
     withChords,
     writeDoc,
 } from "../../../shared/song-doc.ts";
+import { tidy } from "../../../shared/tidy.ts";
 import { api, message, songURL } from "../api.ts";
 import { getSetting } from "../app.ts";
 import WordsField from "../components/WordsField.vue";
@@ -66,6 +67,8 @@ onMounted(async () => {
 
 const past = shallowRef<SongDoc[]>([]), future = shallowRef<SongDoc[]>([]);
 let lastTyped = 0;
+/** What tidying up did. It goes with the next change. */
+const tidied = ref("");
 
 function change(next: SongDoc, typed = false) {
     // Typing in one go is one step back
@@ -73,6 +76,7 @@ function change(next: SongDoc, typed = false) {
         past.value = [...past.value.slice(-199), doc.value];
     }
     lastTyped = typed ? Date.now() : 0;
+    tidied.value = "";
     future.value = [];
     doc.value = next;
 }
@@ -85,6 +89,7 @@ function step(from: typeof past, to: typeof past) {
         doc.value = last;
         at.value = null;
         lastTyped = 0;
+        tidied.value = "";
     }
 }
 const undo = () => step(past, future), redo = () => step(future, past);
@@ -253,6 +258,20 @@ function takeIn() {
             change(next);
         }
     }
+}
+
+function tidyUp() {
+    if (!commit()) {
+        return;
+    }
+    takeIn();
+    const { doc: next, done } = tidy(doc.value);
+    if (done.length) {
+        change(next);
+        at.value = null;
+        caret.value = Math.min(caret.value, next.text.length);
+    }
+    tidied.value = done.length ? `Tidied up: ${done.join(", ")}.` : "Nothing to tidy up.";
 }
 
 function turn() {
@@ -560,12 +579,14 @@ onBeforeUnmount(() => removeEventListener("beforeunload", warn));
             <div class="tools">
                 <button v-if="!asText" type="button" class="btn btn-secondary" :disabled="!past.length" @click="undo">Undo</button>
                 <button v-if="!asText" type="button" class="btn btn-secondary" :disabled="!future.length" @click="redo">Redo</button>
+                <button v-if="!asText" type="button" class="btn btn-secondary" :disabled="empty" @click="tidyUp">Tidy up</button>
                 <div v-if="wide && !asText" class="names" role="group" aria-label="Insert where you write" @mousedown.prevent>
                     <button v-for="i in inserts" :key="i.what" type="button" class="btn btn-secondary" @click="insert(i.what)">{{ i.label }}</button>
                 </div>
                 <router-link class="btn btn-secondary cancel" :to="backTo">Cancel</router-link>
                 <button class="btn btn-primary" type="button" :disabled="saving" @click="save">{{ saving ? "Saving" : "Save" }}</button>
                 <p v-if="error" role="alert">{{ error }}</p>
+                <p class="tidied" role="status">{{ asText ? "" : tidied }}</p>
             </div>
 
             <div v-if="asText" class="as-text">
@@ -704,6 +725,11 @@ p {
 
     p {
         flex: 1 1 100%;
+    }
+
+    // Takes no room while it says nothing, but screen readers still know it is there
+    .tidied:empty {
+        position: absolute;
     }
 }
 
@@ -949,8 +975,13 @@ p {
         flex: 1;
     }
 
-    .tools .btn {
-        padding: 0 12px;
+    // All five in one row, down to a 360px screen
+    .tools {
+        gap: 6px;
+
+        .btn {
+            padding: 0 6px;
+        }
     }
 
     .sheet {

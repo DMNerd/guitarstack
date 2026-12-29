@@ -7,7 +7,8 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
 - **Songs** holds everything in one list, with favourites and what you opened last. Chord sheets come with key changes, text size, scrolling, and Czech note names (H and B). Tabs play: Guitar Pro and
   MusicXML files you upload, and text tabs you paste.
 - **Write your own**: type the words, tap above one and choose its chord. The chords of the song's key are offered first. Chords can be dragged, stay with their word when you change the text, and copy
-  over to the next verse. The whole song is one text, and a chorus that comes again takes one line in it. Songs pasted from Word keep their chords in place.
+  over to the next verse. The whole song is one text, and a chorus that comes again takes one line in it. "Tidy up" names the verses and choruses, shortens a repeated chorus and takes out needless
+  spaces. Songs pasted from Word keep their chords in place.
 - **Find** searches Ultimate Guitar (or your own Freetar), Songsterr, [Akordy](https://akordy.kytary.cz/) and [Velký zpěvník](https://www.velkyzpevnik.cz/). The two Czech sites show their chords right
   in the app; the others open in a new tab. Songs from any site can be pasted as text. Marks like `1.` and `R:` become verses and the chorus. A page that has a tab, the words and remarks all in one is
   taken apart: the tab plays, the words stand on their own.
