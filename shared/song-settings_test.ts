@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { changedSince, hasNews, newest, readSettings, stepsIn } from "./song-settings.ts";
+import { changedSince, hasNews, newest, playedWith, readSettings, stepsIn } from "./song-settings.ts";
 
 Deno.test("each setting comes from where it was picked last", () => {
     const phone = { key: { value: 2, at: 10 }, speed: { value: 5, at: 30 }, shapes: { G: { value: "3 2 0 0 0 3", at: 10 }, C: { value: "x 3 2 0 1 0", at: 5 } } };
@@ -43,4 +43,21 @@ Deno.test("a set list can have its own key for a song", () => {
     // The newest ones stay when there are too many
     const many = readSettings({ setKeys: Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`s${i}`, { value: 1, at: i + 1 }])) }).setKeys!;
     assert.deepEqual([Object.keys(many).length, "s0" in many, "s200" in many], [200, false, true]);
+});
+
+Deno.test("a capo that moves takes the chords the other way", () => {
+    const at = 5, capo = (value: number | null) => ({ capo: { value, at } });
+    // Written with a capo on 3: without it the chords go up by 3
+    assert.deepEqual([playedWith({}, 3), playedWith(capo(0), 3), playedWith(capo(5), 3), playedWith(capo(null), 3)], [
+        { capo: 3, steps: 0 },
+        { capo: 0, steps: 3 },
+        { capo: 5, steps: 10 },
+        { capo: 3, steps: 0 },
+    ]);
+    assert.deepEqual(playedWith(capo(2)), { capo: 2, steps: 10 });
+    // A set list keeps its own key with any capo
+    assert.deepEqual(playedWith({ ...capo(1), key: { value: 2, at }, setKeys: { friday: { value: 5, at } } }, 3, "friday"), { capo: 1, steps: 7 });
+    assert.deepEqual([readSettings(capo(12)), readSettings(capo(null)), readSettings(capo(13)), readSettings(capo(-1))], [capo(12), capo(null), {}, {}]);
+    assert.deepEqual(newest(capo(2), { capo: { value: null, at: 9 } }), { capo: { value: null, at: 9 } });
+    assert.deepEqual([changedSince(capo(2), {}), changedSince(capo(2), capo(2))], [capo(2), {}]);
 });

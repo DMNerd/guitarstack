@@ -134,6 +134,42 @@ test.describe("find", () => {
         await expect(first).toHaveText(/^(F#|Gb)\s*$/);
     });
 
+    test("moving the capo changes the chords and keeps the sound", async ({ page, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        const res = await page.request.post("/api/songs", { data: { content: "{title: With Capo}\n{artist: Traditional}\n{key: Am}\n{capo: 3}\n\n[Am]la [G]la" } });
+        const { id } = await res.json(), song = `/songs/${encodeURIComponent(id)}`;
+        await page.goto(song);
+        const capo = page.getByRole("combobox", { name: "Capo" }), chord = page.locator(".sheet .chord"), sounds = page.getByText("Sounds in Cm");
+        await expect(capo).toHaveValue("3");
+        await expect(chord).toHaveText([/^Am\s*$/, /^G\s*$/]);
+        await expect(sounds).toBeVisible();
+
+        await capo.selectOption("None");
+        await expect(chord).toHaveText([/^Cm\s*$/, /^Bb\s*$/]);
+        await expect(sounds).toHaveCount(0);
+        const sent = page.waitForResponse((r) => r.url().endsWith("/settings") && r.ok());
+        await capo.selectOption("5");
+        await sent;
+        await expect(chord).toHaveText([/^Gm\s*$/, /^F\s*$/]);
+        await expect(sounds).toBeVisible();
+        await page.reload();
+        await expect(capo).toHaveValue("5");
+        await expect(chord.first()).toHaveText(/^Gm\s*$/);
+
+        // Another key with the capo where it is
+        await page.getByRole("button", { name: "Key up" }).click();
+        await expect(capo).toHaveValue("5");
+        await expect(page.getByText("Sounds in C#m")).toBeVisible();
+        await page.getByRole("button", { name: "Back to Gm" }).click();
+
+        await page.goto("/print");
+        await expect(page.locator(`[data-song="${id}"] header`)).toContainText("key Gm, capo 5");
+        await page.goto(song);
+        await page.getByRole("button", { name: "Back to 3" }).click();
+        await expect(chord.first()).toHaveText(/^Am\s*$/);
+    });
+
     test("a video added on another device shows up in an open song", async ({ page, request }) => {
         await waitForDemoTab(request);
         await login(page);
