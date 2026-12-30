@@ -54,6 +54,8 @@ export interface Entry {
     title: string;
     artist: string;
     key?: string;
+    /** The fret that the song itself has the capo on. */
+    capo?: number;
     songId?: string;
     tabId?: string;
     fav: boolean;

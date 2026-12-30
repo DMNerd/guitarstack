@@ -210,7 +210,7 @@ Deno.test({
 
         const tabId = await createTab(new Uint8Array([1, 2, 3]), "gp", "Both", "Library", "both.gp");
         const { id: songId } = await post("/api/songs", { content: "{title: Both}\n{artist: Library}\n\n[Am]la" });
-        assertEquals(await list(), [{ title: "Both", artist: "Library", key: "Am", songId, tabId, fav: false }]);
+        assertEquals(await list(), [{ title: "Both", artist: "Library", key: "Am", capo: 0, songId, tabId, fav: false }]);
 
         await post("/api/library/fav", { songId, tabId, fav: true });
         await (await fetch(`${baseURL}/api/song/${encodeURIComponent(songId)}`, { headers })).body?.cancel();

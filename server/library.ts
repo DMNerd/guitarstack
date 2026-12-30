@@ -70,6 +70,7 @@ async function library() {
         title: (song ?? tab)!.title,
         artist: (song ?? tab)!.artist,
         key: song?.key,
+        capo: song?.capo,
         songId: song?.id,
         tabId: tab?.id,
         fav: Boolean((song && favs.get(song.id)) || tab?.fav),

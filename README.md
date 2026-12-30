@@ -4,15 +4,16 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
 
 ![A song in two columns, with its chord charts above the words and the list of songs beside it](docs/screenshots/song.png)
 
-- **Songs** holds everything in one list, with favourites and what you opened last. Chord sheets come with key changes, text size, scrolling, and Czech note names (H and B). Tabs play: Guitar Pro and
-  MusicXML files you upload, and text tabs you paste.
+- **Songs** holds everything in one list, with favourites and what you opened last. Chord sheets come with key changes, a capo, text size, scrolling, and Czech note names (H and B). Tabs play: Guitar
+  Pro and MusicXML files you upload, and text tabs you paste.
 - **Write your own**: type the words, tap above one and choose its chord. The chords of the song's key are offered first. Chords can be dragged, stay with their word when you change the text, and copy
   over to the next verse. The whole song is one text, and a chorus that comes again takes one line in it. "Tidy up" names the verses and choruses, shortens a repeated chorus and takes out needless
   spaces. Songs pasted from Word keep their chords in place.
 - **Find** searches Ultimate Guitar (or your own Freetar), Songsterr, [Akordy](https://akordy.kytary.cz/) and [Velký zpěvník](https://www.velkyzpevnik.cz/). The two Czech sites show their chords right
   in the app; the others open in a new tab. Songs from any site can be pasted as text. Marks like `1.` and `R:` become verses and the chorus. A page that has a tab, the words and remarks all in one is
   taken apart: the tab plays, the words stand on their own.
-- **The same on every device**: the key, the scrolling speed and the chord shapes you pick for a song. Changes made without internet follow once you are back online.
+- **The same on every device**: the key, the capo, the scrolling speed and the chord shapes you pick for a song. Changes made without internet follow once you are back online.
+- **Capo**: move it to another fret, or take it off, and the chords change so that the song sounds the same.
 - **Less scrolling**: on a wide screen a song goes into two columns when all of it then fits. Longer songs scroll by themselves, at a speed kept for each song.
 - **Chord charts**: tap a chord to see where the fingers go and other ways to play it, or open all chords of the song above the words. A song can bring its own shapes with `{define: …}`. For guitar,
   ukulele and mandolin, also left-handed, and without internet.

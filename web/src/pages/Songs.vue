@@ -6,7 +6,7 @@ import { fretboardURL, readTuning, songChords } from "../../../shared/fretboard.
 import { INSTRUMENTS } from "../../../shared/instruments.ts";
 import type { SetList } from "../../../shared/set-lists.ts";
 import { chartsOf } from "../../../shared/song-charts.ts";
-import { FASTEST, SLOWEST, stepsIn } from "../../../shared/song-settings.ts";
+import { FASTEST, LAST_CAPO, playedWith, SLOWEST, stepsIn, within } from "../../../shared/song-settings.ts";
 import { api, type Entry, message, neighbours, offline, songURL } from "../api.ts";
 import { getSetting, releaseWakeLock, requestWakeLock } from "../app.ts";
 import ChordChart from "../components/ChordChart.vue";
@@ -66,11 +66,18 @@ const songError = ref("");
 const sheet = computed(() => parseChordPro(content.value));
 const current = computed(() => songs.value?.find((s) => s.songId === id.value));
 
-// Key, speed and chord shapes are kept for each song on all devices, the size for all songs on this one
+// Key, capo, speed and chord shapes are kept for each song on all devices, the size for all songs on this one
 const read = (name: string, fallback: number) => Number(localStorage.getItem(name) ?? fallback) || fallback;
-const steps = ref(0);
-/** The key that the song has outside of set lists. */
+/** How far the song sounds from what is written, in semitones up. */
+const sound = ref(0);
+/** The same outside of set lists. */
 const usual = ref(0);
+/** The fret picked for the capo. Null is where the song itself has it. */
+const pickedCapo = ref<number | null>(null);
+const capo = computed(() => pickedCapo.value ?? sheet.value.capo);
+/** The chords that are played for a sound: the higher the capo, the lower they are. */
+const played = (sound: number) => within(sound + sheet.value.capo - capo.value);
+const steps = computed(() => played(sound.value));
 const size = ref(read("song-size", 20));
 const speed = ref(4);
 watch(size, (v) => localStorage.setItem("song-size", String(v)));
@@ -81,19 +88,29 @@ const keys = computed(() => {
     return from ? Array.from({ length: 12 }, (_, up) => transposeChord(from, keyInterval(from, up))).map((k) => german ? toGerman(k) : k) : [];
 });
 /** Where the way back leads: in a set list to the usual key, else to the one the song is written in. */
-const home = computed(() => setId.value ? usual.value : 0);
-const within = (n: number) => ((n % 12) + 12) % 12;
+const home = computed(() => played(setId.value ? usual.value : 0));
 
+/** Other chords with the capo where it is, so the song sounds higher or lower. */
 function setKey(up: number) {
-    steps.value = within(up);
+    sound.value = within(up - sheet.value.capo + capo.value);
     if (setId.value) {
         // Only for this evening. The song keeps its key everywhere else
-        choose(id.value, { setKey: [setId.value, steps.value === usual.value ? null : steps.value] });
+        choose(id.value, { setKey: [setId.value, sound.value === usual.value ? null : sound.value] });
     } else {
-        usual.value = steps.value;
-        choose(id.value, { key: steps.value });
+        usual.value = sound.value;
+        choose(id.value, { key: sound.value });
     }
 }
+
+const frets = computed(() => Array.from({ length: Math.max(LAST_CAPO, sheet.value.capo) + 1 }, (_, fret) => fret));
+
+/** Moves the capo and the chords against each other, so the song sounds the same. */
+function setCapo(fret: number) {
+    pickedCapo.value = fret === sheet.value.capo ? null : fret;
+    choose(id.value, { capo: pickedCapo.value });
+}
+/** The key that is heard, when it is not the one of the chords. */
+const heard = computed(() => capo.value % 12 ? keys.value[within(steps.value + capo.value)] : undefined);
 
 // ---- Instrument
 
@@ -114,7 +131,7 @@ function fretboard(chord?: string) {
     return tuningVisualizer.value
         ? fretboardURL(tuningVisualizer.value, {
             strings: readTuning(charts.value.tuning),
-            capo: sheet.value.capo,
+            capo: capo.value,
             key: transposeChord(from, keyInterval(from, steps.value)),
             chord,
         })
@@ -312,8 +329,9 @@ function opened() {
 }
 
 function showSettings() {
-    const settings = settingsOf(id.value), { speed: own, instrument: forOne, shapes: picks } = settings;
-    steps.value = stepsIn(settings, setId.value);
+    const settings = settingsOf(id.value), { capo: at, speed: own, instrument: forOne, shapes: picks } = settings;
+    sound.value = stepsIn(settings, setId.value);
+    pickedCapo.value = at?.value ?? null;
     usual.value = stepsIn(settings);
     speed.value = own?.value ?? read("song-speed", 4);
     pickedInstrument.value = forOne?.value ?? "";
@@ -537,7 +555,7 @@ onBeforeUnmount(() => {
                         <div>
                             <h1>{{ sheet.title || id }}</h1>
                             <p>
-                                {{ sheet.artist }}<template v-if="sheet.capo">{{ sheet.artist ? ", " : "" }}capo {{ sheet.capo }}</template>
+                                {{ sheet.artist }}<template v-if="capo && !keys.length">{{ sheet.artist ? ", " : "" }}capo {{ capo }}</template>
                             </p>
                             <PartSwitch v-if="!offline" :song-id="id" :tab-id="tabId" now="chords" :only-words="!keys.length" />
                         </div>
@@ -556,7 +574,15 @@ onBeforeUnmount(() => {
                             </select>
                             <button type="button" class="btn btn-secondary" aria-label="Key up" @click="setKey(steps + 1)">+</button>
                             <button v-if="steps !== home" type="button" class="reset" @click="setKey(home)">Back to {{ keys[home] }}</button>
-                            <span v-if="setId && steps !== usual" class="quiet">Only in this set list</span>
+                            <span v-if="setId && sound !== usual" class="quiet">Only in this set list</span>
+                        </div>
+                        <div v-if="keys.length" role="group" aria-label="Capo">
+                            <label class="quiet" for="song-capo">Capo</label>
+                            <select id="song-capo" class="form-select" :value="capo" @change="setCapo(Number(($event.target as HTMLSelectElement).value))">
+                                <option v-for="fret in frets" :key="fret" :value="fret">{{ fret || "None" }}</option>
+                            </select>
+                            <button v-if="capo !== sheet.capo" type="button" class="reset" @click="setCapo(sheet.capo)">{{ sheet.capo ? `Back to ${sheet.capo}` : "Remove" }}</button>
+                            <span v-if="heard" class="quiet heard" role="status">Sounds in {{ heard }}</span>
                         </div>
                         <a v-if="songLink" class="btn btn-secondary" :href="songLink" target="_blank" rel="noopener">Show on fretboard</a>
                         <div role="group" aria-label="Text size">
@@ -782,6 +808,10 @@ onBeforeUnmount(() => {
     padding: 0 28px 0 10px;
     background-position: right 8px center;
     font-weight: 600;
+}
+
+.controls .heard {
+    margin-left: 6px;
 }
 
 .reset {

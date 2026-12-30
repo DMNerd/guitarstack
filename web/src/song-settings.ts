@@ -1,4 +1,4 @@
-// Keeps the key, the speed and the chord shapes of each song on this device and the same on the
+// Keeps the key, the capo, the speed and the chord shapes of each song on this device and the same on the
 // others. A change made without internet is sent the next time the song list is loaded.
 import { changedSince, hasNews, newest, type Picked, readSettings, type SongSettings } from "../../shared/song-settings.ts";
 import { api, message, offline } from "./api.ts";
@@ -36,7 +36,10 @@ function moveOld(id: string): SongSettings {
 }
 
 /** Keeps a new choice and sends it. */
-export function choose(id: string, choice: { key?: number; setKey?: [setId: string, key: number | null]; speed?: number; instrument?: string; shape?: [chord: string, frets: string] }): void {
+export function choose(
+    id: string,
+    choice: { key?: number; setKey?: [setId: string, key: number | null]; capo?: number | null; speed?: number; instrument?: string; shape?: [chord: string, frets: string] },
+): void {
     const old = settingsOf(id), settings = { ...old };
     // Later than what it replaces, even when the clock of this device is behind
     const next = <T>(value: T, before?: Picked<T>): Picked<T> => before?.value === value ? before : { value, at: Math.max(Date.now(), (before?.at ?? 0) + 1) };
@@ -46,6 +49,9 @@ export function choose(id: string, choice: { key?: number; setKey?: [setId: stri
     if (choice.setKey) {
         const [setId, key] = choice.setKey;
         settings.setKeys = { ...old.setKeys, [setId]: next(key, old.setKeys?.[setId]) };
+    }
+    if (choice.capo !== undefined) {
+        settings.capo = next(choice.capo, old.capo);
     }
     if (choice.speed !== undefined) {
         settings.speed = next(choice.speed, old.speed);

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import { keyInterval, toGerman, transposeChord } from "../../../shared/chordpro.ts";
 import { isIn, MAX_SONGS, moved, type SetList, songsOf } from "../../../shared/set-lists.ts";
-import { stepsIn } from "../../../shared/song-settings.ts";
+import { playedWith } from "../../../shared/song-settings.ts";
 import { api, type Entry, message, offline } from "../api.ts";
 import { getSetting } from "../app.ts";
 import { getLibrary } from "../offline.ts";
@@ -24,11 +24,12 @@ const count = (l: SetList) => l.songs.length === 1 ? "1 song" : `${l.songs.lengt
 const said = ref("");
 
 /** The key the song is played in, which may not be the one it is written in. */
-function keyOf({ key, songId }: Entry) {
+function keyOf({ key, capo: written, songId }: Entry) {
     if (!key) {
         return "";
     }
-    const played = transposeChord(key, keyInterval(key, songId ? stepsIn(settingsOf(songId), id.value) : 0));
+    const { steps } = playedWith(songId ? settingsOf(songId) : {}, written, id.value);
+    const played = transposeChord(key, keyInterval(key, steps));
     return german ? toGerman(played) : played;
 }
 
