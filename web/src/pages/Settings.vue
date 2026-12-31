@@ -2,13 +2,14 @@
 import { defineComponent } from "vue";
 import { ScrollMode, SettingSchema } from "../zod.ts";
 import { baseURL, checkFetch, generalError, getSetting, successMessage } from "../app.js";
-import { canKeep, keptSongs } from "../offline.ts";
+import { canKeep, keptSongs, keptTabs } from "../offline.ts";
 
 export default defineComponent({
     computed: {
         ScrollMode() {
             return ScrollMode;
         },
+        tabsKept: () => keptTabs.value.size,
     },
     data() {
         return {
@@ -159,10 +160,12 @@ export default defineComponent({
         <h2>Without internet</h2>
         <p v-if="!canKeep">Songs can only be kept on this device when Guitarstack has an https address.</p>
         <p v-else-if="keptSongs">
-            {{ keptSongs === 1 ? "1 song is" : `${keptSongs} songs are` }} saved on this device and will open without internet. Playable tabs, videos and editing still need it. Logging out removes the songs
+            {{ keptSongs === 1 ? "1 song is" : `${keptSongs} songs are` }} saved on this device and will open without internet. Videos, recordings and editing still need it. Logging out removes everything
             from this device.
         </p>
         <p v-else>Your songs are saved on this device when you open the song list.</p>
+        <p v-if="canKeep && tabsKept">{{ tabsKept === 1 ? "1 playable tab is" : `${tabsKept} playable tabs are` }} saved too. To save another, open it and choose Keep offline.</p>
+        <p v-else-if="canKeep">To save a playable tab too, open it and choose Keep offline. The first one also saves the player, about 5 MB.</p>
 
         <h2>How tabs look</h2>
         <div class="setting">

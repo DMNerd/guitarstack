@@ -1,9 +1,10 @@
-// Keeps a copy of the songs on this device, for when Guitarstack can't be reached. The app itself
+// Keeps a copy of the songs and of the picked tabs on this device, for when Guitarstack can't be reached. The app itself
 // is kept by ../service-worker.js. Browsers allow both only at https addresses and on localhost.
+import { ref } from "vue";
 import type { SetList } from "../../shared/set-lists.ts";
 import type { SongSettings } from "../../shared/song-settings.ts";
 import { api, type Entry, message, offline } from "./api.ts";
-import { isFirefox } from "./app.ts";
+import { baseURL, isFirefox } from "./app.ts";
 
 export interface Song {
     content: string;
@@ -67,7 +68,9 @@ export async function forget(): Promise<void> {
     loggedOut++;
     if (canKeep) {
         // Fails only where the browser keeps nothing for this site
-        await caches.delete(CACHE).catch(() => {});
+        await Promise.all([CACHE, TABS].map((name) => caches.delete(name).catch(() => {})));
+        keptTabs.value = new Set();
+        dropPlayer();
     }
 }
 
@@ -94,6 +97,7 @@ export async function getLibrary(): Promise<{ songs: Entry[]; setLists: SetList[
     const { songs, setLists = [] } = await ask<Pick<Copy, "songs" | "setLists">>("/library", (copy) => copy);
     if (!offline.value) {
         keep();
+        refreshTabs(songs);
     }
     return { songs, setLists };
 }
@@ -110,6 +114,142 @@ export const getSong = (id: string): Promise<Song> =>
 export async function getSheets(): Promise<{ songs: Entry[]; setLists: SetList[]; sheets: Record<string, Song> }> {
     const { songs, setLists = [], sheets } = await ask<Pick<Copy, "songs" | "setLists" | "sheets">>("/library/copy", (copy) => copy);
     return { songs, setLists, sheets };
+}
+
+// ---- Tabs
+
+/** What the server says about a tab. */
+export interface TabInfo {
+    tab: { id: string; title: string; artist: string; source?: string };
+    youtubeList: unknown[];
+    audioList: unknown[];
+    songId?: string;
+    onlyWords?: boolean;
+}
+
+/** The service worker looks for this one too: with it, an update of the app brings the player along. */
+const TABS = "guitarstack-tabs";
+const tabFile = (id: string) => `/offline-tabs/${encodeURIComponent(id)}`;
+export const canKeepTabs = canKeep && "serviceWorker" in navigator;
+
+/** The tabs that open without internet, by their id. */
+export const keptTabs = ref(new Set<string>());
+const tabsRead = (async () => {
+    // Opening it would create it
+    if (canKeepTabs && await caches.has(TABS)) {
+        const files = await (await caches.open(TABS)).keys();
+        keptTabs.value = new Set(files.map(({ url }) => decodeURIComponent(new URL(url).pathname.split("/")[2])));
+    }
+})().catch(() => {});
+
+async function readTab(id: string): Promise<{ info: TabInfo; file: Blob } | undefined> {
+    await tabsRead;
+    if (!keptTabs.value.has(id)) {
+        return undefined;
+    }
+    const res = await caches.match(tabFile(id), { cacheName: TABS }).catch(() => undefined), info = res?.headers.get("Tab-Info");
+    return res && info ? { info: JSON.parse(decodeURIComponent(info)), file: await res.blob() } : undefined;
+}
+
+const tabAddress = async (id: string) => `${baseURL}/api/tab/${id}/file?tempToken=${(await api<{ token: string }>(`/tab/${id}/temp-token`)).token}`;
+
+/** Gets the file of a tab and keeps it. The info goes along with it, so that the two can't come apart. */
+async function saveTab(id: string, info: TabInfo, turn = loggedOut): Promise<Blob> {
+    const res = await fetch(await tabAddress(id), { redirect: "manual" });
+    if (!res.ok) {
+        throw new Error("The file of this tab didn't load. Try again.");
+    }
+    const file = await res.blob();
+    if (turn !== loggedOut) {
+        return file;
+    }
+    // Videos and recordings don't play without internet
+    const kept = encodeURIComponent(JSON.stringify({ ...info, youtubeList: [], audioList: [] }));
+    await (await caches.open(TABS)).put(tabFile(id), new Response(file, { headers: { "Tab-Info": kept } }));
+    // Someone may have logged out while it was written
+    if (turn !== loggedOut) {
+        await caches.delete(TABS);
+    } else if (!keptTabs.value.has(id)) {
+        keptTabs.value = new Set([...keptTabs.value, id]);
+    }
+    return file;
+}
+
+/** Keeps a tab on this device, and the player with the first one. */
+export async function keepTab(id: string, info: TabInfo): Promise<void> {
+    const turn = loggedOut;
+    const { active } = await navigator.serviceWorker.ready, { port1, port2 } = new MessageChannel();
+    const hasPlayer = new Promise<boolean>((resolve) => {
+        port1.onmessage = ({ data }) => resolve(data.ok);
+        // An older service worker doesn't answer
+        setTimeout(resolve, 60_000, false);
+    });
+    active!.postMessage("keep player", [port2]);
+    if (!await hasPlayer) {
+        throw new Error("The player didn't load completely, so the tab isn't saved. Try again on a better connection.");
+    }
+    await saveTab(id, info, turn);
+    if (!isFirefox()) {
+        await navigator.storage?.persist?.();
+    }
+}
+
+export async function dropTab(id: string): Promise<void> {
+    await (await caches.open(TABS)).delete(tabFile(id));
+    keptTabs.value = new Set([...keptTabs.value].filter((t) => t !== id));
+    if (!keptTabs.value.size) {
+        await caches.delete(TABS);
+        dropPlayer();
+    }
+}
+
+const dropPlayer = () => navigator.serviceWorker?.controller?.postMessage("drop player");
+
+/** A tab with the address of its file: from the server, or the copy when the server can't be reached. */
+export async function getTab(id: string): Promise<{ info: TabInfo; file: string }> {
+    const copy = await readTab(id);
+    const fromCopy = ({ info, file }: { info: TabInfo; file: Blob }) => ({ info, file: URL.createObjectURL(file) });
+    if (offline.value && copy) {
+        checkConnection();
+        return fromCopy(copy);
+    }
+    try {
+        const info = await api<TabInfo>(`/tab/${id}`, undefined, "GET", copy && PATIENCE);
+        return copy ? fromCopy({ info, file: await saveTab(id, info) }) : { info, file: await tabAddress(id) };
+    } catch (e) {
+        if (offline.value && copy) {
+            return fromCopy(copy);
+        }
+        throw offline.value ? new Error("This tab isn't saved on this device. Open it when you're online.") : e;
+    }
+}
+
+let refreshed = false;
+
+/** Once after the app was opened: brings the kept tabs up to date and removes those that were deleted. */
+async function refreshTabs(library: Entry[]): Promise<void> {
+    const turn = loggedOut;
+    await tabsRead;
+    if (refreshed) {
+        return;
+    }
+    refreshed = true;
+    try {
+        for (const id of keptTabs.value) {
+            // Shared tabs could still be fetched after logging out
+            if (turn !== loggedOut) {
+                return;
+            }
+            const entry = library.find((s) => s.tabId === id), info = (await readTab(id))?.info;
+            if (!entry) {
+                await dropTab(id);
+            } else if (info) {
+                await saveTab(id, { ...info, tab: { ...info.tab, title: entry.title, artist: entry.artist }, songId: entry.songId }, turn);
+            }
+        }
+    } catch (e) {
+        console.warn("The saved tabs were not brought up to date:", message(e));
+    }
 }
 
 let checking = false;

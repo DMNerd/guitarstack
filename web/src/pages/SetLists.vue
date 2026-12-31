@@ -274,7 +274,7 @@ onBeforeUnmount(() => document.removeEventListener("visibilitychange", refresh))
                             <component :is="canOpen(s) ? 'router-link' : 'span'" class="row-link" :class="{ away: !canOpen(s) }" :to="canOpen(s) ? setSongURL(s, id) : undefined">
                                 <span class="number">{{ i + 1 }}</span>
                                 <span class="what"><span class="title">{{ s.title }}</span><span class="quiet">{{ canOpen(s) ? s.artist : "Tab, needs internet" }}</span></span>
-                                <span v-if="!s.songId && !offline" class="quiet">Tab</span>
+                                <span v-if="!s.songId && canOpen(s)" class="quiet">Tab</span>
                                 <span v-if="keyOf(s)" class="key">{{ keyOf(s) }}</span>
                             </component>
                         </li>

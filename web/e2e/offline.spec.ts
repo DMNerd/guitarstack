@@ -72,6 +72,55 @@ test.describe("without internet", () => {
         await expect(page).toHaveURL("/songs");
     });
 
+    test("a kept tab opens and plays, others stay away", async ({ page, context }) => {
+        const keep = page.getByRole("button", { name: "Keep offline" });
+        await page.goto("/tab/1");
+        await expect(keep).toHaveAttribute("aria-pressed", "false");
+        await keep.click();
+        await expect(keep).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+        // Its video can't play then, but it stays the choice
+        await page.evaluate(() => localStorage.setItem("tab-1-audio", JSON.stringify("youtube-VuKSlOT__9s")));
+        await page.waitForLoadState("networkidle");
+
+        await context.setOffline(true);
+        await page.goto("/songs");
+        await page.locator('.songs a[href="/tab/1"]').click();
+        await expect(page.locator(".at-surface svg, .at-surface canvas").first()).toBeVisible();
+        await page.waitForFunction(() => (globalThis as any).api?.isReadyForPlayback);
+        await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
+        await expect(keep).toHaveCount(0);
+        await page.locator(".toolbar").getByRole("button", { name: "Play" }).click();
+        await expect.poll(() => page.evaluate(() => (globalThis as any).api.timePosition)).toBeGreaterThan(300);
+
+        // Straight to its address, as after closing the app
+        await page.reload();
+        await page.waitForFunction(() => (globalThis as any).api?.isReadyForPlayback);
+        await page.goto("/tab/2");
+        await expect(page).toHaveURL("/songs");
+
+        // Given back, it takes no more room
+        await context.setOffline(false);
+        await page.goto("/tab/1");
+        await expect(keep).toHaveAttribute("aria-pressed", "true");
+        await keep.click();
+        await expect(keep).toHaveAttribute("aria-pressed", "false");
+        expect(await page.evaluate(() => caches.has("guitarstack-tabs"))).toBe(false);
+        await expect.poll(() => page.evaluate(async () => Boolean(await caches.match("/soundfont/sonivox.sf2")))).toBe(false);
+    });
+
+    test("logging out removes the tabs from the device", async ({ page }) => {
+        await page.goto("/tab/1");
+        const keep = page.getByRole("button", { name: "Keep offline" });
+        await keep.click();
+        await expect(keep).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+        await page.goto("/settings");
+        await expect(page.getByText("1 playable tab is saved too.")).toBeVisible();
+        await page.getByRole("button", { name: "Log out" }).click();
+        await expect(page).toHaveURL(/\/login/);
+        expect(await page.evaluate(() => caches.has("guitarstack-tabs"))).toBe(false);
+        await login(page);
+    });
+
     test("a set list plays, without the tabs", async ({ page, context }) => {
         const { id: setId } = await (await page.request.post("/api/set-lists", { data: { name: "By the fire", songs: [{ tabId: "1" }, { songId: id }] } })).json();
         const copied = page.waitForResponse("**/api/library/copy*");

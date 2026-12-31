@@ -20,8 +20,8 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { isLoggedIn } from "../auth-client.js";
 import { getKeySignature } from "../util.ts";
 import { countIn } from "../count-in.ts";
-import { neighbours } from "../api.ts";
-import { getLibrary } from "../offline.ts";
+import { message, neighbours, offline } from "../api.ts";
+import { canKeepTabs, dropTab, getLibrary, getTab, keepTab, keptTabs } from "../offline.ts";
 import { playedFrom } from "../set-list.ts";
 import { fretboardURL, trackFretboard } from "../../../shared/fretboard.ts";
 import { followOnFretboard, FRETBOARD_TAB } from "../fretboard.ts";
@@ -73,6 +73,9 @@ export default defineComponent({
             playedFrom: undefined,
             onlyWords: false,
             tuningVisualizer: null,
+            /** What the server said about this tab, to keep it. */
+            info: undefined,
+            keeping: false,
             playing: false,
             enableCountIn: false,
             enableMetronome: false,
@@ -131,6 +134,13 @@ export default defineComponent({
         };
     },
     computed: {
+        isOffline: () => offline.value,
+        isKept() {
+            return keptTabs.value.has(this.tabID);
+        },
+        canKeep() {
+            return canKeepTabs && this.isLoggedIn && !this.isOffline && Boolean(this.info);
+        },
         /** The strings and capo of the selected track in Tuning Visualizer. Empty for drums and keys. */
         fretboardLink() {
             const track = this.tracks[this.selectedTrack];
@@ -156,6 +166,12 @@ export default defineComponent({
     },
 
     watch: {
+        /** Back online: what needs the server comes back. */
+        isOffline(now) {
+            if (!now) {
+                this.askServer();
+            }
+        },
         async simpleSyncSecond(newVal, oldVal) {
             if (!this.api) {
                 return;
@@ -384,13 +400,8 @@ export default defineComponent({
     // Mounted
     async mounted() {
         followOnFretboard(() => this.fretboardLink);
-        this.isLoggedIn = await isLoggedIn();
-        if (this._left) {
-            return;
-        }
-        if (this.isLoggedIn) {
-            neighbours().then((n) => this.tuningVisualizer = n.tuningVisualizer, () => {});
-        }
+        // The tab doesn't wait for this, because on a weak signal it can take long
+        this.askServer();
         this.setting = getSetting();
         this.toolbarHidden = this.setting.toolbarAutoHide;
         this.tabID = this.$route.params.id;
@@ -463,9 +474,11 @@ export default defineComponent({
                 title: "Error",
                 text: e.message,
             });
+            // A tab that isn't on this device
+            if (this.isOffline) {
+                this.$router.replace("/songs");
+            }
         }
-
-        await this.initSocketIO();
 
         console.log("Mounted");
     },
@@ -486,46 +499,52 @@ export default defineComponent({
         this.socket?.disconnect();
     },
     methods: {
+        /** The login, the fretboard and the remote control. None of them works without internet. */
+        async askServer() {
+            if (this.isOffline) {
+                return;
+            }
+            this.isLoggedIn = await isLoggedIn();
+            if (this._left) {
+                return;
+            }
+            if (this.isLoggedIn) {
+                neighbours().then((n) => this.tuningVisualizer = n.tuningVisualizer, () => {});
+            }
+            await this.initSocketIO();
+        },
+
+        async toggleKept() {
+            this.keeping = true;
+            try {
+                await (this.isKept ? dropTab(this.tabID) : keepTab(this.tabID, this.info));
+            } catch (e) {
+                notify({ type: "error", title: "Error", text: message(e) });
+            }
+            this.keeping = false;
+        },
+
         async load(trackID) {
             if (this.api) {
                 this.destroyContainer();
             }
 
-            const res = await fetch(baseURL + `/api/tab/${this.tabID}`, {
-                credentials: "include",
-            });
+            const { info, file } = await getTab(this.tabID);
             if (this._left) {
                 return;
             }
-
-            try {
-                await checkFetch(res);
-            } catch (e) {
-                if (e.message === "Not logged in") {
-                    this.$router.push({ path: "/login", query: { next: this.$route.fullPath } });
-                    return;
-                } else {
-                    throw e;
-                }
-            }
-
-            const data = await res.json();
-            if (data.tab) {
-                this.tab = data.tab;
-                this.youtubeList = data.youtubeList;
-                this.audioList = data.audioList;
-                this.songId = data.songId;
-                this.onlyWords = data.onlyWords;
-                document.title = `${data.tab.title} - Guitarstack`;
-            }
-
-            const tempToken = await this.getTempToken();
-            if (this._left) {
-                return;
-            }
+            this.info = info;
+            this.tab = info.tab;
+            this.youtubeList = info.youtubeList;
+            this.audioList = info.audioList;
+            this.songId = info.songId;
+            this.onlyWords = info.onlyWords;
+            document.title = `${info.tab.title} - Guitarstack`;
 
             // Requested trackID may be invalid, so we need to get the actual trackID used
-            trackID = await this.initContainer(tempToken, trackID);
+            trackID = await this.initContainer(file, trackID);
+            // Frees the copy of a kept tab. Does nothing to an address of the server.
+            URL.revokeObjectURL(file);
             if (this._left) {
                 this.destroyContainer();
                 return;
@@ -823,30 +842,12 @@ export default defineComponent({
             this.startPlayback();
         },
 
-        getFileURL(tempToken) {
-            return baseURL + `/api/tab/${this.tabID}/file?tempToken=${tempToken}`;
-        },
-
-        async getTempToken() {
-            const fileURL = baseURL + `/api/tab/${this.tabID}/temp-token`;
-
-            // fetch the file as array buffer
-            const response = await fetch(fileURL, {
-                credentials: "include",
-            });
-
-            if (!response.ok) {
-                throw new Error("Failed to get get temp token");
-            }
-            return (await response.json()).token;
-        },
-
         /**
-         * @param tempToken
+         * @param file The address of the file
          * @param trackID
          * @returns {Promise<number>} The actual trackID used
          */
-        initContainer(tempToken, trackID) {
+        initContainer(file, trackID) {
             return new Promise((resolve, reject) => {
                 if (this.api) {
                     this.destroyContainer();
@@ -892,7 +893,7 @@ export default defineComponent({
                         },
                     },
                     core: {
-                        file: this.getFileURL(tempToken),
+                        file,
                         //tracks: [trackID],
                         fontDirectory: "/font/",
                         engine: "html5",
@@ -1010,7 +1011,9 @@ export default defineComponent({
                     this.keySignature = getKeySignature(firstBar);
 
                     // Set Audio source
-                    this.currentAudio = this.getConfig("audio", "synth");
+                    const audio = this.getConfig("audio", "synth");
+                    // Videos and recordings need internet. The choice stays for the next time.
+                    this.currentAudio = this.isOffline && /^(youtube|audio)-/.test(audio) ? "synth" : audio;
 
                     // Metronome
                     this.enableMetronome = this.getConfig("enableMetronome", false);
@@ -1231,7 +1234,9 @@ export default defineComponent({
             });
 
             this.socket.on("no-audio", () => {
-                this.currentAudio = "none";
+                if (this.ready) {
+                    this.currentAudio = "none";
+                }
             });
         },
 
@@ -1848,7 +1853,13 @@ export default defineComponent({
                     <h1>{{ tab.title }}</h1>
                     <p>{{ tab.artist }}</p>
                 </div>
-                <button v-if="isLoggedIn" type="button" class="btn btn-secondary" @click="edit()">Edit</button>
+                <div v-if="isLoggedIn && !isOffline" class="actions">
+                    <button v-if="canKeep" type="button" class="btn btn-secondary keep" :class="{ active: isKept }" :aria-pressed="isKept" :disabled="keeping" @click="toggleKept">
+                        <font-awesome-icon v-if="isKept" :icon='["fas", "check"]' />
+                        {{ keeping ? "Saving" : "Keep offline" }}
+                    </button>
+                    <button type="button" class="btn btn-secondary" @click="edit()">Edit</button>
+                </div>
             </div>
             <PartSwitch :song-id="songId" :tab-id="tabID" now="tab" :only-words="onlyWords" />
             <a v-if="fretboardLink" class="btn btn-secondary fretboard" :href="fretboardLink" :target="FRETBOARD_TAB">Show on fretboard</a>
@@ -1942,12 +1953,12 @@ export default defineComponent({
                     <span class="name">Embedded Backing Track</span>
                 </button>
 
-                <button type="button" class="audio item" @click="audioYoutube(youtube.videoID)" v-for="youtube in youtubeList" :key="youtube.id"
+                <button type="button" class="audio item" @click="audioYoutube(youtube.videoID)" v-for="youtube in isOffline ? [] : youtubeList" :key="youtube.id"
                     :class='{ active: currentAudio === "youtube-" + youtube.videoID }'>
                     <span class="name">Youtube: {{ youtube.videoID }}</span>
                 </button>
 
-                <button type="button" class="audio item" @click="audioFile(audio.filename)" v-for="audio in audioList" :key="audio.filename"
+                <button type="button" class="audio item" @click="audioFile(audio.filename)" v-for="audio in isOffline ? [] : audioList" :key="audio.filename"
                     :class='{ active: currentAudio === "audio-" + audio.filename }'>
                     <span class="name">{{ audio.filename }}</span>
                 </button>
@@ -2007,9 +2018,14 @@ $youtube-height: 200px;
         justify-content: space-between;
         gap: 12px 16px;
 
-        > div {
+        > div:first-child {
             flex: 1 1 200px;
         }
+    }
+
+    .actions {
+        display: flex;
+        gap: 12px;
     }
 
     h1 {

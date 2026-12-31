@@ -16,32 +16,42 @@ const denoJSONC = jsonc.parse(await Deno.readTextFile("../deno.jsonc"));
 // Parse deno.jsonc
 const appVersion: string = denoJSONC.version;
 
-/** Writes the service worker with the files the song pages need. The large tab player stays out. */
+/** Writes the service worker with the files the song pages need, and those that tabs need on top. */
 const offlineFiles = (): Plugin => ({
     name: "offline-files",
     apply: "build",
     // @ts-ignore
     async generateBundle(_, bundle) {
         const files = new Set(["favicon.svg", "icon-192.png", "manifest.webmanifest"]);
-        const add = (name: string) => {
+        const player = new Set(["font/Bravura.woff2", "soundfont/sonivox.sf2"]);
+        const add = (name: string, to = files) => {
             const chunk = bundle[name];
-            if (chunk?.type !== "chunk" || files.has(name)) {
+            if (chunk?.type !== "chunk" || files.has(name) || to.has(name)) {
                 return;
             }
-            files.add(name);
-            chunk.viteMetadata?.importedCss.forEach((f) => files.add(f));
-            chunk.viteMetadata?.importedAssets.forEach((f) => files.add(f));
-            chunk.imports.forEach(add);
+            to.add(name);
+            chunk.viteMetadata?.importedCss.forEach((f) => to.add(f));
+            chunk.viteMetadata?.importedAssets.forEach((f) => to.add(f));
+            chunk.imports.forEach((f) => add(f, to));
+            // alphaTab loads after the page of a tab
+            to === player && chunk.dynamicImports.forEach((f) => add(f, to));
         };
         Object.values(bundle).filter((c) => c.type === "chunk" && c.isEntry).forEach((c) => add(c.fileName));
         // The chord charts load only when they are opened, and they should do that without internet too
         Object.values(bundle).filter((c) => c.type === "chunk" && c.facadeModuleId?.endsWith("/charts.ts")).forEach((c) => add(c.fileName));
         // Every browser that can do this reads woff2, and no text here is Vietnamese
-        const list = [...files].filter((f) => !f.endsWith(".woff") && !f.includes("-vietnamese-")).sort().map((f) => "/" + f);
+        const listed = (names: Set<string>) => [...names].filter((f) => !f.endsWith(".woff") && !f.includes("-vietnamese-")).sort().map((f) => "/" + f);
+        Object.values(bundle).filter((c) => c.type === "chunk" && c.facadeModuleId?.endsWith("/pages/Tab.vue")).forEach((c) => add(c.fileName, player));
+        Object.keys(bundle).filter((f) => /alphaTab\.work(er|let)-[^/]*\.js$/.test(f)).forEach((f) => player.add(f));
+        const list = listed(files), playerList = listed(player).filter((f) => !list.includes(f));
         // @ts-ignore
         const [worker, page] = await Promise.all(["service-worker.js", "index.html"].map((f) => Deno.readTextFile(f)));
-        const version = `${appVersion}-${createHash("sha256").update(worker + page + list.join()).digest("hex").slice(0, 12)}`;
-        this.emitFile({ type: "asset", fileName: "service-worker.js", source: worker.replace("__VERSION__", version).replace("__FILES__", JSON.stringify(list)) });
+        const version = `${appVersion}-${createHash("sha256").update(worker + page + list.join() + playerList.join()).digest("hex").slice(0, 12)}`;
+        this.emitFile({
+            type: "asset",
+            fileName: "service-worker.js",
+            source: worker.replace("__VERSION__", version).replace("__FILES__", JSON.stringify(list)).replace("__PLAYER__", JSON.stringify(playerList)),
+        });
     },
 });
 

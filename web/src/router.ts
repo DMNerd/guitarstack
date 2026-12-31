@@ -98,7 +98,7 @@ router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} - Guitarstack` : "Guitarstack";
 });
 
-// The pages for tabs are not kept on the device, and an update of the server removes the older ones
+// The pages for tabs are only on the device when a tab is kept there, and an update of the server removes the older ones
 router.onError(async (_, to) => {
     if (navigator.onLine) {
         // Finds out whether the server is there, see api.ts

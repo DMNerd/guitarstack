@@ -1,11 +1,13 @@
 import { type SetList, songsOf } from "../../shared/set-lists.ts";
 import { type Entry, offline, songURL } from "./api.ts";
+import { keptTabs } from "./offline.ts";
 
 /** Opens a song so that it knows which set list it is played from. Its chords come before its tab. */
 export const setSongURL = (song: { songId?: string; tabId?: string }, setId: string) => ({ path: song.songId ? songURL(song.songId) : `/tab/${song.tabId}`, query: { set: setId } });
 
-/** Tabs are not kept on the device. */
-export const canOpen = (song: Entry) => Boolean(song.songId) || !offline.value;
+/** Without internet, a tab opens only when it is kept on the device. */
+export const canOpenTab = (tabId?: string) => Boolean(tabId) && (!offline.value || keptTabs.value.has(tabId!));
+export const canOpen = (song: Entry) => Boolean(song.songId) || canOpenTab(song.tabId);
 
 export interface PlayedFrom {
     list: SetList;
