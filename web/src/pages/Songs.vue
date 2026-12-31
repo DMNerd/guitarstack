@@ -17,7 +17,7 @@ import SetNav from "../components/SetNav.vue";
 import SongVideo from "../components/SongVideo.vue";
 import { followOnFretboard, FRETBOARD_TAB, sendToFretboard } from "../fretboard.ts";
 import { getLibrary, getSong } from "../offline.ts";
-import { canOpen, playedFrom, setSongURL } from "../set-list.ts";
+import { canOpen, canOpenTab, playedFrom, setSongURL } from "../set-list.ts";
 import { choose, forgetSettings, settingsOf, takeOver } from "../song-settings.ts";
 
 const route = useRoute(), router = useRouter();
@@ -378,7 +378,7 @@ async function open() {
             youtube.value = answer.youtube;
             showVideo.value = Boolean(answer.youtube) && !localStorage.getItem(`song-video-closed:${wanted}`);
             opened();
-            if (answer.tabId && !offline.value) {
+            if (canOpenTab(answer.tabId)) {
                 // Has the player ready before someone switches to the tab
                 import("./Tab.vue").catch(() => {});
             }
@@ -531,12 +531,12 @@ onBeforeUnmount(() => {
                         <h2 v-if="g.artist">{{ g.artist }}</h2>
                         <ul class="rows">
                             <li v-for="s in g.songs" :key="`${s.songId} ${s.tabId}`">
-                                <span v-if="offline && !s.songId" class="row-link away">
+                                <span v-if="!canOpen(s)" class="row-link away">
                                     <span class="what"><span class="title">{{ s.title }}</span><span v-if="!g.artist">{{ s.artist }}</span><span>Tab, needs internet</span></span>
                                 </span>
                                 <router-link v-else class="row-link" :to="s.songId ? songURL(s.songId) : `/tab/${s.tabId}`" :aria-current="s.songId && s.songId === id ? 'true' : undefined">
                                     <span class="what"><span class="title">{{ s.title }}</span><span v-if="!g.artist" class="quiet">{{ s.artist }}</span></span>
-                                    <span v-if="s.tabId && !offline" class="quiet">Tab</span>
+                                    <span v-if="canOpenTab(s.tabId)" class="quiet">Tab</span>
                                     <span v-if="s.key" class="key">{{ german ? toGerman(s.key) : s.key }}</span>
                                 </router-link>
                                 <button type="button" class="star" :class="{ on: s.fav }" :aria-pressed="s.fav" :aria-label="`Favourite: ${s.title}`" :disabled="offline" @click="toggleFav(s)">
@@ -562,7 +562,7 @@ onBeforeUnmount(() => {
                             <p>
                                 {{ sheet.artist }}<template v-if="capo && !keys.length">{{ sheet.artist ? ", " : "" }}capo {{ capo }}</template>
                             </p>
-                            <PartSwitch v-if="!offline" :song-id="id" :tab-id="tabId" now="chords" :only-words="!keys.length" />
+                            <PartSwitch v-if="canOpenTab(tabId)" :song-id="id" :tab-id="tabId" now="chords" :only-words="!keys.length" />
                         </div>
                         <div class="ways">
                             <button v-if="fitsInTwo && !scrolling" type="button" class="btn btn-secondary" @click="oneColumn = !oneColumn">{{ two ? "One column" : "Two columns" }}</button>

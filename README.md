@@ -23,8 +23,8 @@ Find songs, keep your chord sheets and play tabs in one app on your own server.
   without internet too.
 - **On paper**: print a set list, your favourites or all songs, or save them as a PDF, with a numbered list of contents and, if you like, the chord charts of each song. Songs come in the key you play
   them in, and long ones go into two columns.
-- **Without internet**: chord sheets open on your phone or computer with no connection. The songs are saved when you open the list and removed when you log out. Guitarstack needs an https address for
-  this. On an iPhone or iPad, add it to the Home Screen, then open it from there once and log in.
+- **Without internet**: chord sheets open on your phone or computer with no connection. The songs are saved when you open the list and removed when you log out. Playable tabs too: choose "Keep
+  offline" on each tab you want to have with you. Guitarstack needs an https address for this. On an iPhone or iPad, add it to the Home Screen, then open it from there once and log in.
 
 ![A tab with the player bar below it: play, loop, count in, metronome and speed](docs/screenshots/tab.png)
 
