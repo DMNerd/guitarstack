@@ -15,6 +15,7 @@ import PartSwitch from "../components/PartSwitch.vue";
 import SetListPicker from "../components/SetListPicker.vue";
 import SetNav from "../components/SetNav.vue";
 import SongVideo from "../components/SongVideo.vue";
+import { followOnFretboard, FRETBOARD_TAB, sendToFretboard } from "../fretboard.ts";
 import { getLibrary, getSong } from "../offline.ts";
 import { canOpen, playedFrom, setSongURL } from "../set-list.ts";
 import { choose, forgetSettings, settingsOf, takeOver } from "../song-settings.ts";
@@ -140,6 +141,7 @@ function fretboard(chord?: string) {
         : "";
 }
 const songLink = computed(() => fretboard());
+followOnFretboard(songLink);
 
 // ---- Chords and their charts
 
@@ -161,6 +163,7 @@ const picked = ref<ReturnType<typeof card>>();
 const bubble = ref<HTMLElement>();
 async function pick(chord: string, at: Element) {
     picked.value = card(chord);
+    sendToFretboard(picked.value.url);
     await nextTick();
     const el = bubble.value!;
     el.showPopover?.();
@@ -586,7 +589,7 @@ onBeforeUnmount(() => {
                             <button v-if="capo !== sheet.capo" type="button" class="reset" @click="setCapo(sheet.capo)">{{ sheet.capo ? `Back to ${sheet.capo}` : "Remove" }}</button>
                             <span v-if="heard" class="quiet heard" role="status">Sounds in {{ heard }}</span>
                         </div>
-                        <a v-if="songLink" class="btn btn-secondary" :href="songLink" target="_blank" rel="noopener">Show on fretboard</a>
+                        <a v-if="songLink" class="btn btn-secondary" :href="songLink" :target="FRETBOARD_TAB">Show on fretboard</a>
                         <div role="group" aria-label="Text size">
                             <span class="quiet">Text size</span>
                             <button type="button" class="btn btn-secondary" aria-label="Smaller text" :disabled="size <= 14" @click="size -= 2">−</button>

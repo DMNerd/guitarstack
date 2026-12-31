@@ -26,7 +26,7 @@ test.describe("links to Tuning Visualizer", () => {
 
         const link = showLink(page);
         await expect(link).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.D&chs=Em+D%2FF%23&rt=F%23&sc=minor&cp=2`);
-        await expect(link).toHaveAttribute("rel", "noopener");
+        await expect(link).toHaveAttribute("target", "tuning-visualizer");
 
         const chords = page.locator(".chord-list a");
         await expect(chords.first()).toBeHidden();
@@ -45,6 +45,39 @@ test.describe("links to Tuning Visualizer", () => {
         // With the capo elsewhere the shapes change, but not the key that sounds
         await page.locator("#song-capo").selectOption("0");
         await expect(link).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.D&chs=Bm+A%2FC%23&rt=B&sc=minor`);
+    });
+
+    test("an open fretboard follows the song", async ({ page, context, request }) => {
+        await waitForDemoTab(request);
+        await login(page);
+        await use(page, board);
+        // Reports like Tuning Visualizer and keeps what it is told. While it loads again there is nothing to read
+        const body = `<script>
+            window.told = [];
+            addEventListener("message", (e) => told.push([e.origin, e.data.type, e.data.query]));
+            opener.postMessage({ type: "tuning-visualizer:ready" }, "*");
+        </script>`;
+        await context.route(/fretboard\.test/, (route) => route.fulfill({ contentType: "text/html", body }));
+        await paste(page, "Title: Followed\nArtist: Traditional\nKey: Am\nCapo: 3\n\nAm       F      Am\nla la la la la la la");
+
+        const opened = context.waitForEvent("page");
+        await showLink(page).click();
+        const fretboard = await opened;
+        const last = () => fretboard.evaluate(() => (globalThis as unknown as { told: string[][] }).told.at(-1)).catch(() => undefined);
+        const std = "v=1&str=6&tn=E.B.G.D.A.E", from = new URL(page.url()).origin, type = "tuning-visualizer:link";
+        await expect.poll(last).toEqual([from, type, `${std}&chs=Am+F&rt=C&sc=minor&cp=3`]);
+
+        await page.locator("#song-capo").selectOption("0");
+        await expect.poll(last).toEqual([from, type, `${std}&chs=Cm+Ab&rt=C&sc=minor`]);
+        await page.locator(".sheet .chord", { hasText: "Ab" }).first().click();
+        await expect.poll(last).toEqual([from, type, `${std}&ch=Ab&chs=Cm+Ab&rt=C&sc=minor`]);
+
+        // The song page finds its fretboard again, and opens no second one
+        await page.keyboard.press("Escape");
+        await page.reload();
+        await showLink(page).click();
+        await expect.poll(last).toEqual([from, type, `${std}&chs=Cm+Ab&rt=C&sc=minor`]);
+        expect(context.pages()).toHaveLength(2);
     });
 
     test("German names are shown, English ones are sent", async ({ page, request }) => {
