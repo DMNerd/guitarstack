@@ -4,6 +4,7 @@ import type { InstrumentName } from "../../../shared/instruments.ts";
 import { inWords } from "../../../shared/shapes.ts";
 import { chartInWords } from "../../../shared/song-charts.ts";
 import { getSetting } from "../app.ts";
+import { FRETBOARD_TAB } from "../fretboard.ts";
 
 // One chord: its name, where the fingers go, and the other ways to play it. In a row of charts, a tap on the
 // chart shows the next way, so that the row stays low and the song in sight.
@@ -36,7 +37,7 @@ onMounted(async () => {
 
 <template>
     <div class="chart" :class="{ drawn: chart, 'in-row': inRow }">
-        <a v-if="url" class="name" :href="url" target="_blank" rel="noopener">{{ name }}</a>
+        <a v-if="url" class="name" :href="url" :target="FRETBOARD_TAB">{{ name }}</a>
         <span v-else class="name">{{ name }}</span>
         <template v-if="chart">
             <p v-if="failed" role="status">The chart didn't load. Check your connection and open it again.</p>
