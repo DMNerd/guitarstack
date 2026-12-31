@@ -30,6 +30,11 @@ Deno.test("sends slash chords and flats", () => {
     assert.equal(link({ chord: "C+" }), `${base}/?v=1&ch=C%2B`);
 });
 
+Deno.test("sends all chords of a song", () => {
+    assert.equal(link({ capo: 3, chords: ["Am", "F#", "D/F#"] }), `${base}/?v=1&chs=Am+F%23+D%2FF%23&cp=3`);
+    assert.equal(link({ chords: [] }), "");
+});
+
 Deno.test("leaves out what is not known", () => {
     assert.equal(link({}), "");
     assert.equal(link({ strings: ["E", "B", "G"], capo: 0, key: "Gsus4", chord: "N.C." }), "");
