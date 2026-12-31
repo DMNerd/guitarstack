@@ -130,10 +130,12 @@ function fretboard(chord?: string) {
     const from = songKey(sheet.value);
     return tuningVisualizer.value
         ? fretboardURL(tuningVisualizer.value, {
-            strings: readTuning(charts.value.tuning),
+            // Standard tuning is sent too, or the capo would land on whatever was set there last
+            strings: readTuning(charts.value.tuning || (chords.value.length ? "standard" : "")),
             capo: capo.value,
             key: transposeChord(from, keyInterval(from, steps.value)),
             chord,
+            chords: chords.value,
         })
         : "";
 }

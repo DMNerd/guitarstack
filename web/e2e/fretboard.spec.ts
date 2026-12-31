@@ -25,7 +25,7 @@ test.describe("links to Tuning Visualizer", () => {
         await paste(page, "Title: On The Board\nArtist: Traditional\nKey: Em\nCapo: 2\nTuning: D A D G B E\n\nEm       D/F#   Em\nla la la la la la la");
 
         const link = showLink(page);
-        await expect(link).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.D&rt=F%23&sc=minor&cp=2`);
+        await expect(link).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.D&chs=Em+D%2FF%23&rt=F%23&sc=minor&cp=2`);
         await expect(link).toHaveAttribute("rel", "noopener");
 
         const chords = page.locator(".chord-list a");
@@ -34,13 +34,17 @@ test.describe("links to Tuning Visualizer", () => {
         await expect(chords).toHaveText(["Em", "D/F#"]);
         const opened = context.waitForEvent("page");
         await chords.nth(1).click();
-        await expect(await opened).toHaveURL(`${board}/?v=1&str=6&tn=E.B.G.D.A.D&ch=D%2FF%23&rt=F%23&sc=minor&cp=2`);
+        await expect(await opened).toHaveURL(`${board}/?v=1&str=6&tn=E.B.G.D.A.D&ch=D%2FF%23&chs=Em+D%2FF%23&rt=F%23&sc=minor&cp=2`);
         await expect(page.locator(".sheet a")).toHaveCount(0);
 
         // The links follow the key that is picked
         await page.locator("#song-key").selectOption("Am");
-        await expect(link).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.D&rt=B&sc=minor&cp=2`);
+        await expect(link).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.D&chs=Am+G%2FB&rt=B&sc=minor&cp=2`);
         await expect(chords).toHaveText(["Am", "G/B"]);
+
+        // With the capo elsewhere the shapes change, but not the key that sounds
+        await page.locator("#song-capo").selectOption("0");
+        await expect(link).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.D&chs=Bm+A%2FC%23&rt=B&sc=minor`);
     });
 
     test("German names are shown, English ones are sent", async ({ page, request }) => {
@@ -49,11 +53,11 @@ test.describe("links to Tuning Visualizer", () => {
         await use(page, board);
         await page.evaluate(() => localStorage.setItem("userSetting", JSON.stringify({ germanNotes: true })));
         await paste(page, "Title: Sung In German\nArtist: Traditional\nKey: Bm\n\nBm       F#\nla la la la la");
-        await expect(showLink(page)).toHaveAttribute("href", `${board}/?v=1&rt=B&sc=minor`);
+        await expect(showLink(page)).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.E&chs=Bm+F%23&rt=B&sc=minor`);
         await page.getByText("Chords in this song").click();
         const chord = page.locator(".chord-list a").first();
         await expect(chord).toHaveText("Hm");
-        await expect(chord).toHaveAttribute("href", `${board}/?v=1&ch=Bm&rt=B&sc=minor`);
+        await expect(chord).toHaveAttribute("href", `${board}/?v=1&str=6&tn=E.B.G.D.A.E&ch=Bm&chs=Bm+F%23&rt=B&sc=minor`);
     });
 
     test("without an address, a song has no links", async ({ page, request }) => {

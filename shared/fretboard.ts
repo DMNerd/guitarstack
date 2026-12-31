@@ -12,6 +12,8 @@ export interface Fretboard {
     key?: string;
     /** The chord as it is written: with a capo, the shape above it. */
     chord?: string;
+    /** All chords of the song, written like the chord. */
+    chords?: string[];
 }
 
 const NAMED = new Map([
@@ -67,11 +69,12 @@ function scaleOf(key: string, capo: number): Record<string, string> {
 }
 
 /** The link for what is known, or nothing when that is nothing. */
-export function fretboardURL(base: string, { strings = [], capo = 0, key = "", chord = "" }: Fretboard): string {
+export function fretboardURL(base: string, { strings = [], capo = 0, key = "", chord = "", chords = [] }: Fretboard): string {
     const fret = capo >= 1 && capo <= 24 ? capo : 0;
     const known = {
         ...(fits(strings) ? { str: String(strings.length), tn: strings.join(".") } : {}),
         ...(isChord(chord) ? { ch: chord } : {}),
+        ...(chords.length ? { chs: chords.join(" ") } : {}),
         ...scaleOf(key, fret),
         ...(fret ? { cp: String(fret) } : {}),
     };
